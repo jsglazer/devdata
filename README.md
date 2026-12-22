@@ -2,7 +2,7 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.0 is milestone 1 of 6. The app opens and shows files; it does not edit them yet.
+**Status:** in development. Version 1.0.1 is milestone 1 of 6. The app opens and shows files; it does not edit them yet.
 
 ## What works now
 
