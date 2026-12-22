@@ -1,0 +1,24 @@
+included:
+  - Sources
+  - Tests
+  - App/Sources
+  - App/Tests
+excluded:
+  - .build
+# SwiftFormat decides about these.
+disabled_rules:
+  - trailing_comma
+  - opening_brace
+opt_in_rules:
+  - force_unwrapping
+line_length:
+  warning: 160
+  error: 220
+large_tuple:
+  warning: 3
+identifier_name:
+  min_length: 2
+  excluded: [id, i, j, k, n, a, b, c, d, p, x, y, z]
+# The scanners are one switch over the kinds of byte.
+cyclomatic_complexity:
+  warning: 14

@@ -1,0 +1,15 @@
+import Foundation
+
+/// A request to scroll to a row. Each one is new, so the same button works twice.
+struct GridJump: Equatable {
+    let id = UUID()
+    let row: Int
+}
+
+/// Sizes shared by both grids. The font comes from DevStyle.
+enum GridMetrics {
+    static let columnWidth: CGFloat = 140
+    static let numberWidth: CGFloat = 84
+    static let padding: CGFloat = 6
+    static func rowHeight(fontSize: CGFloat) -> CGFloat { (fontSize * 1.9).rounded(.up) }
+}

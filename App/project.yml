@@ -1,0 +1,136 @@
+# XcodeGen spec. Generate with:  cd App && xcodegen generate
+name: DevData
+options:
+  bundleIdPrefix: com.jsglazer
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+    DEVELOPMENT_TEAM: PWGXN26URQ
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: NO
+packages:
+  DevData:
+    path: ..
+  DevStyleKit:
+    url: https://github.com/jsglazer/devstyle
+    exactVersion: 1.0.7
+targetTemplates:
+  App:
+    type: application
+    sources:
+      - path: Sources
+    dependencies:
+      - package: DevData
+        products: [DevDataCore, DevDataFiles, DevDataSamples]
+      - package: DevStyleKit
+        product: DevStyleKit
+    settings:
+      base:
+        PRODUCT_NAME: DevData
+        PRODUCT_BUNDLE_IDENTIFIER: com.jsglazer.devdata
+  # The grid tests run inside the app, because a scrolling view needs a window.
+  Tests:
+    type: bundle.unit-test
+    sources:
+      - path: Tests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.jsglazer.devdata.tests
+targets:
+  DevData-macOS:
+    templates: [App]
+    platform: macOS
+    settings:
+      base:
+        ENABLE_HARDENED_RUNTIME: YES
+    entitlements:
+      path: Generated/DevData-macOS.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        # Milestone 1 only shows files. Milestone 2 adds editing and changes this to read-write.
+        com.apple.security.files.user-selected.read-only: true
+        # DevStyle: the shared style folder every app reads.
+        com.apple.security.application-groups: [PWGXN26URQ.com.jsglazer.devstyle]
+    info:
+      path: Generated/Info-macOS.plist
+      properties:
+        CFBundleDisplayName: DevData
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSPrincipalClass: NSApplication
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        ITSAppUsesNonExemptEncryption: false
+    scheme:
+      testTargets: [DevDataTests-macOS]
+  DevData-iOS:
+    templates: [App]
+    platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+    info:
+      path: Generated/Info-iOS.plist
+      properties:
+        CFBundleDisplayName: DevData
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+    scheme:
+      testTargets: [DevDataTests-iOS]
+  DevDataTests-macOS:
+    templates: [Tests]
+    platform: macOS
+    dependencies:
+      - target: DevData-macOS
+    settings:
+      base:
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/DevData.app/Contents/MacOS/DevData
+  DevDataTests-iOS:
+    templates: [Tests]
+    platform: iOS
+    dependencies:
+      - target: DevData-iOS
+    settings:
+      base:
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/DevData.app/DevData
+  # Opens the 1-million-row test file in the real app on a simulator and scrolls it.
+  DevDataUITests-iOS:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: DevData-iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.jsglazer.devdata.uitests
+schemes:
+  # MakeDMG.sh archives the scheme that has the project's name.
+  DevData:
+    build:
+      targets:
+        DevData-macOS: all
+    archive:
+      config: Release
+  DevDataUITests-iOS:
+    build:
+      targets:
+        DevDataTests-iOS: all
+        DevDataUITests-iOS: all
+    test:
+      targets: [DevDataTests-iOS, DevDataUITests-iOS]

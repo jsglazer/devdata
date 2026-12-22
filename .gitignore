@@ -1,0 +1,12 @@
+NewBuild/
+.DS_Store
+CLAUDE.md
+GEMINI.md
+.claude/
+.build/
+.swiftpm/
+xcuserdata/
+App/*.xcodeproj/
+App/Generated/
+dist/
+App/build_log.txt
