@@ -67,6 +67,10 @@
                     typing?.close()
                     makeColumns(editor.session.current.original.columns)
                     editor.finishTyping = { [weak self] in self?.typing?.finish() ?? true }
+                    editor.selectedRows = { [weak self, weak editor] in
+                        guard let self, let editor else { return [] }
+                        return table.selectedRowIndexes.filter { $0 < editor.shownCount }.map(editor.row)
+                    }
                     editor.focusTable = { [weak self] in if let table = self?.table { table.window?.makeFirstResponder(table) } }
                     column = 0
                 }
@@ -81,6 +85,8 @@
             }
             // One comes from the toolbar and one from the last change.
             let jumps = [jump, editor.jump].compactMap(\.self)
+            // Coming back from the tree is no reason to repeat an old one.
+            if isNewFile { lastJumps = jumps }
             for new in jumps where !lastJumps.contains(new) && new.row < table.numberOfRows {
                 table.scrollRowToVisible(new.row)
                 if new.selects { table.selectRowIndexes([new.row], byExtendingSelection: false) }
@@ -173,6 +179,7 @@
             if !table.selectedRowIndexes.contains(table.clickedRow) { table.selectRowIndexes([table.clickedRow], byExtendingSelection: false) }
             let count = table.selectedRowIndexes.count, canAddRows = editor.session.current.canAddRows && !editor.isSaving
             add("Edit Value", #selector(doubleClicked), isEnabled: table.clickedColumn > 0 && !editor.isSaving, to: menu)
+            if clickedNode != nil { add("Show in Tree", #selector(showInTree), isEnabled: true, to: menu) }
             menu.addItem(.separator())
             add("Add Row Below", #selector(addRowBelow), isEnabled: canAddRows, to: menu)
             add(count == 1 ? "Delete Row" : "Delete \(count.formatted()) Rows", #selector(deleteFromMenu), isEnabled: !editor.isSaving, to: menu)
@@ -185,6 +192,14 @@
             menu.addItem(item)
         }
 
+        /// The cell in the tree, or its row if there is no such name.
+        private var clickedNode: TreeNode? {
+            guard let editor, table.clickedRow >= 0, table.clickedRow < editor.shownCount else { return nil }
+            let file = editor.session.current, row = editor.row(table.clickedRow)
+            return (table.clickedColumn > 0 ? file.node(row, column: table.clickedColumn - 1) : nil) ?? file.node(of: row)
+        }
+
+        @objc private func showInTree() { if let clickedNode { editor?.show(tree: true, at: clickedNode) } }
         @objc private func addRowBelow() { editor?.addRow(below: table.clickedRow) }
         @objc private func deleteFromMenu() { deleteSelectedRows() }
     }
@@ -198,11 +213,15 @@
     final class GridTable: NSTableView {
         var onReturn: () -> Void = {}
         var onDelete: () -> Void = {}
+        /// The left and right arrow keys, for the tree.
+        var onSide: ((_ isRight: Bool) -> Void)?
 
         override func keyDown(with event: NSEvent) {
             switch event.charactersIgnoringModifiers?.unicodeScalars.first?.value {
             case 0x0D, 0x03: onReturn()
             case 0x7F, 0xF728: onDelete()
+            case 0xF702 where onSide != nil: onSide?(false)
+            case 0xF703 where onSide != nil: onSide?(true)
             default: super.keyDown(with: event)
             }
         }

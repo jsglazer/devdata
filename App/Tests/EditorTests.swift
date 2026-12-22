@@ -37,7 +37,7 @@
         private let theme = DSTheme.builtinDefault(.light)
         let old = "a,b\r\n1,x\r\n2,\"two\r\nlines\"\r\n3,z\r\n"
         var file: URL { folder.appending(path: "data.csv") }
-        private var surroundings: EditorSurroundings { .init(
+        var surroundings: EditorSurroundings { .init(
             storage: AppFolders(folder.appending(path: "App")),
             now: { Date(timeIntervalSince1970: 1_800_000_000) },
         ) }
@@ -322,7 +322,7 @@
         }
 
         @Test func aRefusedTextStaysOpenAndStopsSaving() async throws {
-            let json = try DataFile(bytes: Array(#"[{"n": 1, "z": null}]"#.utf8), options: .init(kind: .json))
+            let json = try DataFile(bytes: Array(#"[{"n": 1, "z": {}}]"#.utf8), options: .init(kind: .json))
             let editor = FileEditor(testing: json)
             let (controller, window) = grid(editor)
             controller.edit(row: 0, column: 0)
@@ -337,7 +337,7 @@
             #expect(controller.typing == nil && editor.session.isDirty)
             editor.message = nil
             controller.edit(row: 0, column: 1)
-            #expect(controller.typing == nil && editor.message != nil, "Null is refused before anything is typed")
+            #expect(controller.typing == nil && editor.message != nil, "An object is refused before anything is typed")
         }
 
         /// The text belongs to the row it was typed in, even if a search moves the rows meanwhile.

@@ -90,15 +90,18 @@ struct EditSessionTests {
         #expect(throws: EditProblem.notEncodable(character: "€", encoding: .latin1)) { try latin.set(row, column: 0, to: "5 €") }
         #expect(latin.current.text(row, column: 0)?.isEmpty == true)
 
-        var json = try session(#"[{"a": 1, "b": null}, {"b": "x"}]"#, .json)
+        var json = try session(#"[{"a": 1, "b": {}, "c": 1, "c": 2}, {"b": "x"}]"#, .json)
         let rows = [json.current.row(at: 0), json.current.row(at: 1)]
         #expect(throws: EditProblem.notANumber("x")) { try json.set(rows[0], column: 0, to: "x") }
-        #expect(throws: EditProblem.isNull) { try json.set(rows[0], column: 1, to: "x") }
-        #expect(throws: EditProblem.isMissing) { try json.set(rows[1], column: 0, to: "1") }
-        #expect(throws: EditProblem.rowsAreFixed) { try json.addRow(after: nil) }
+        #expect(throws: EditProblem.isContainer) { try json.set(rows[0], column: 1, to: "x") }
+        #expect(throws: EditProblem.isMissing) { try json.set(rows[1], column: 3, to: "1") }
         #expect(!json.isDirty && !json.canUndo)
-        #expect(rows.map { row in (0 ..< 2).map { json.current.problemEditing(row, column: $0) } } == [[nil, .isNull], [.isMissing, nil]])
-        #expect(!json.current.canAddRows)
+        #expect(rows.map { row in (0 ..< 4).map { json.current.problemEditing(row, column: $0) } } == [
+            [nil, .isContainer, nil, nil],
+            [nil, nil, nil, .isMissing],
+        ])
+        var single = try session("[1]", .json)
+        #expect(throws: EditProblem.rowsAreFixed) { try single.addRow(after: nil) }
     }
 
     @Test func aRecordForOtherContentIsRefused() throws {

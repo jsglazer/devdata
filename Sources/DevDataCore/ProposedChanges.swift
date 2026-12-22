@@ -13,15 +13,13 @@ public struct ProposedChanges: Sendable {
 
 /// Collects the changes of one SQL statement on a working copy of the table.
 package struct ChangeCollector {
-    /// The type that the values of a column have, for filling in a null or missing one.
-    private enum ColumnType { case one(ValueType), mixed }
-
     private let start: EditSession.Snapshot
     private var working: EditedFile
     private var values: [EditedFile.Change] = []
     private var deleted: [RowID] = []
     private var matched: Set<RowID> = []
-    private var columnTypes: [Int: [Int: ColumnType]] = [:]
+    /// The type of the values of a column, or nil inside if they differ.
+    private var columnTypes: [Int: [Int: ValueType?]] = [:]
 
     package init(_ start: EditSession.Snapshot) {
         self.start = start
@@ -34,7 +32,7 @@ package struct ChangeCollector {
 
     package mutating func update(_ row: RowID, column: Int, to new: String?) throws(EditProblem) {
         matched.insert(row)
-        let change = if row.isAdded || working.original.kind == .csv {
+        let change = if working.original.kind == .csv {
             try working.change(row, column: column, to: new ?? "")
         } else {
             try jsonChange(row, column: column, to: new)
@@ -46,38 +44,25 @@ package struct ChangeCollector {
 
     /// A number stays a number if the new value is one, and text stays text. Everything else changes the type, and the preview says so.
     private mutating func jsonChange(_ row: RowID, column: Int, to new: String?) throws(EditProblem) -> EditedFile.Change? {
-        let file = working.original, id = file.cell(row, column: column), type = working.type(of: id)
+        let type = working.type(row, column: column)
         if type == .container {
-            if let new, new.isSameText(as: working.string(id)) { return nil }
+            if let new, let old = working.text(row, column: column), new.isSameText(as: old) { return nil }
             throw .isContainer
         }
-        guard let new else { return type == .missing ? nil : try working.change(id, to: "null", as: .null) }
+        guard let new else { return type == .missing ? nil : try working.change(row, column: column, to: "null", as: .null) }
         // The second of two equal names cannot be added to a row that has not even the first.
-        if type == .missing, !file.canFill(column: column, of: row.table) { throw .isMissing }
+        if type == .missing, !working.original.canFill(column: column, of: row.table) { throw .isMissing }
         let wanted: ValueType? = switch type {
-        case .null, .missing: if case let .one(type) = columnType(column, of: row.table) { type } else { nil }
+        case .null, .missing: columnType(column, of: row.table)
         default: type
         }
-        let isNumber = JSONIndex.isNumber(new), isTruth = new == "true" || new == "false"
-        let newType: ValueType = switch wanted {
-        case .text: .text
-        case .truth where isTruth: .truth
-        default: isNumber ? .number : isTruth && wanted == nil ? .truth : .text
-        }
-        return try working.change(id, to: new, as: newType)
+        return try working.change(row, column: column, to: new, as: .filling(new, like: wanted))
     }
 
-    private mutating func columnType(_ column: Int, of table: Int) -> ColumnType {
+    private mutating func columnType(_ column: Int, of table: Int) -> ValueType? {
         if let known = columnTypes[table]?[column] { return known }
-        var found: ValueType?, result: ColumnType?
-        for row in start.file.rows(of: table) {
-            let type = start.file.type(of: start.file.original.cell(row, column: column))
-            guard type != .null, type != .missing else { continue }
-            if let found, found != type { result = .mixed; break }
-            found = type
-        }
-        let type = result ?? (found.map { $0 == .container ? .mixed : .one($0) } ?? .mixed)
-        columnTypes[table, default: [:]][column] = type
+        let type = start.file.commonType(ofColumn: column, table: table)
+        columnTypes[table, default: [:]][column] = .some(type)
         return type
     }
 
@@ -89,11 +74,5 @@ package struct ChangeCollector {
             changes.append(change)
         }
         return ProposedChanges(state: start.state, changes: changes, matchedRows: matched.count, list: ChangeList(from: start.file, to: working))
-    }
-}
-
-private extension DataFile {
-    func canFill(column: Int, of table: Int) -> Bool {
-        if case let .json(_, tables) = content { tables[table].columns[column].occurrence == 0 } else { false }
     }
 }

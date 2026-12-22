@@ -72,7 +72,7 @@ struct ViewerScreen: View {
     private var rowCount: Int? {
         guard case let .shown(opened) = model.state else { return nil }
         #if os(macOS)
-            return model.editor?.shownCount
+            return model.editor.flatMap { $0.showsTree ? nil : $0.shownCount }
         #else
             return opened.file.rowCount
         #endif
@@ -100,14 +100,14 @@ struct ViewerScreen: View {
                 ProgressView(message)
                 Button("Cancel") { model.cancel() }
             }
-        case let .shown(opened) where opened.file.hasTable:
+        case let .shown(opened):
             #if os(macOS)
                 if let editor = model.editor { EditorView(editor: editor, jump: jump, focusesFilter: model.filterRequests) }
             #else
-                GridView(file: opened.file, theme: theme, jump: jump)
+                if opened.file.hasTable { GridView(file: opened.file, theme: theme, jump: jump) } else {
+                    Text("This JSON file has no list of objects to show as a table.").foregroundStyle(theme.color("muted"))
+                }
             #endif
-        case .shown:
-            Text("This JSON file has no list of objects to show as a table.").foregroundStyle(theme.color("muted"))
         case let .drawing(_, drawing):
             DrawingDataView(drawing: drawing)
         case let .choosingEncoding(url, candidates):
@@ -189,7 +189,7 @@ private struct StatusBar: View {
 
     private var text: String {
         switch model.state {
-        case let .shown(opened) where opened.file.hasTable: text(opened)
+        case let .shown(opened): text(opened)
         case let .drawing(_, drawing): Self.text(drawing)
         default: ""
         }
@@ -212,7 +212,8 @@ private struct StatusBar: View {
                 if editor.isSaving { parts.append("Saving…") } else if editor.session.isDirty { parts.append("Edited") }
             }
         #endif
-        parts += ["\(rows) rows × \(file.columnCount) columns", file.encoding.rawValue]
+        if file.hasTable { parts.append("\(rows) rows × \(file.columnCount) columns") }
+        parts.append(file.encoding.rawValue)
         parts.append("\(file.bytes.count.formatted(.byteCount(style: .file))) opened in \(opened.seconds.formatted(.number.precision(.fractionLength(2)))) s")
         if let memory = opened.memory {
             parts.append("memory \(memory.now.formatted(.byteCount(style: .memory))), peak \(memory.peak.formatted(.byteCount(style: .memory)))")

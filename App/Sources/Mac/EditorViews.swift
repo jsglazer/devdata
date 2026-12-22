@@ -4,7 +4,7 @@
     import DevStyleKit
     import SwiftUI
 
-    /// The filter above the table, and the table.
+    /// The filter above the table, and the table or the tree.
     struct EditorView: View {
         @Environment(\.dsTheme) private var theme
         @Bindable var editor: FileEditor
@@ -14,9 +14,17 @@
 
         var body: some View {
             VStack(spacing: 0) {
-                filterBar
+                // The filter works on the rows of the table, so a file without one has no filter.
+                if editor.session.current.original.hasTable { filterBar }
                 VSplitView {
-                    GridView(editor: editor, revision: editor.revision, theme: theme, jump: jump).frame(minHeight: 80, maxHeight: .infinity)
+                    Group {
+                        if editor.showsTree {
+                            TreeView(editor: editor, revision: editor.revision, theme: theme, jump: editor.treeJump)
+                        } else {
+                            GridView(editor: editor, revision: editor.revision, theme: theme, jump: jump)
+                        }
+                    }
+                    .frame(minHeight: 80, maxHeight: .infinity)
                     if editor.sql.isShown { SQLPane(model: editor.sql).frame(minHeight: 150, idealHeight: 280, maxHeight: .infinity) }
                 }
             }
@@ -25,6 +33,16 @@
 
         private var filterBar: some View {
             HStack(spacing: 8) {
+                if editor.session.current.original.hasTree {
+                    Picker("View", selection: Binding { editor.showsTree } set: { editor.show(tree: $0) }) {
+                        Text("Table").tag(false)
+                        Text("Tree").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("view")
+                }
                 TextField("Filter with a regular expression", text: choice(\.pattern, delay: .milliseconds(250)))
                     .textFieldStyle(.roundedBorder)
                     .font(theme.monoFont)
@@ -150,7 +168,7 @@
 
             static func text(_ item: ChangeList.Item, _ title: String) -> String {
                 switch title {
-                case "Row": [item.table, item.row.map(String.init) ?? "new"].compactMap(\.self).joined(separator: " ")
+                case "Row": item.isOutsideRows ? "" : [item.table, item.row.map(String.init) ?? "new"].compactMap(\.self).joined(separator: " ")
                 case "Note": item.note ?? ""
                 case "Column":
                     switch item.kind {
@@ -321,18 +339,26 @@
             Divider()
             ShortcutItem("Add Row") { model in
                 guard let editor = model.editor, editor.session.current.canAddRows else { return false }
-                editor.addRow(below: (NSApp.keyWindow?.firstResponder as? GridTable)?.selectedRowIndexes.last)
+                let row = editor.selectedRows().last
+                guard row?.isInGrid != false else { return false }
+                editor.addRow(after: row)
                 return true
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
             ShortcutItem(FrontWindow.shared.model?.editor?.sql.isShown == true ? "Hide SQL" : "Show SQL") { model in
-                guard let editor = model.editor, editor.finishTyping() else { return false }
+                guard let editor = model.editor, editor.session.current.original.hasTable, editor.finishTyping() else { return false }
                 editor.sql.isShown.toggle()
                 return true
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
+            ShortcutItem(FrontWindow.shared.model?.editor?.showsTree == true ? "Show Table" : "Show Tree") { model in
+                guard let editor = model.editor, editor.session.current.original.hasTree, editor.session.current.original.hasTable else { return false }
+                editor.show(tree: !editor.showsTree)
+                return true
+            }
+            .keyboardShortcut("j", modifiers: [.command, .option])
             ShortcutItem("Filter…") { model in
-                guard model.editor != nil else { return false }
+                guard model.editor?.session.current.original.hasTable == true else { return false }
                 model.focusFilter()
                 return true
             }

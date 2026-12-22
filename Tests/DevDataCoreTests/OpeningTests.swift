@@ -158,7 +158,6 @@ struct EditTests {
             #expect(throws: EditProblem.notANumber(bad)) { try edited.set(ValueID(number: 1), to: bad) }
         }
         #expect(throws: EditProblem.notTrueOrFalse("yes")) { try edited.set(ValueID(number: 3), to: "yes") }
-        #expect(throws: EditProblem.isNull) { try edited.set(ValueID(number: 4), to: "1") }
         #expect(throws: EditProblem.isContainer) { try edited.set(ValueID(number: 5), to: "1") }
         #expect(edited.edits.isEmpty)
         try edited.set(ValueID(number: 1), to: "2.50")

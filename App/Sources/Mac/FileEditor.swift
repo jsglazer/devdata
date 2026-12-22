@@ -45,7 +45,12 @@
         private(set) var filterProblem: String?
         private(set) var isFiltering = false
         /// The rows that match the filter and where they are in the table, or nil without a filter.
-        private var shown: (rows: [RowID], positions: [Int])?
+        private(set) var shown: JSONTree.Shown?
+
+        /// Whether the tree is on screen instead of the table.
+        private(set) var showsTree: Bool
+        /// A value to show and select in the tree.
+        private(set) var treeJump: TreeJump?
 
         /// The SQL pane below the table.
         @ObservationIgnored private(set) lazy var sql = SQLModel(self, storage: surroundings.storage)
@@ -54,6 +59,8 @@
         @ObservationIgnored var finishTyping: () -> Bool = { true }
         /// Moves the keyboard to the table, so that Undo means the table and not a text that was typed before.
         @ObservationIgnored var focusTable: () -> Void = {}
+        /// The selected rows of the table, or those around the selected values of the tree.
+        @ObservationIgnored var selectedRows: () -> [RowID] = { [] }
         /// Called with each SQL statement that was carried out, and what came of it.
         @ObservationIgnored var recordSQL: (_ statement: String, _ outcome: String) -> Void = { _, _ in }
         /// Opens the file again as it is on the disk, and then says where the copy of the lost version is, if there is one.
@@ -72,6 +79,7 @@
 
         init(_ session: EditSession, onDisk: [UInt8], access: FileAccess, isRecovered: Bool, surroundings: EditorSurroundings, prompts: any EditorPrompts) {
             self.session = session
+            showsTree = !session.current.original.hasTable
             self.onDisk = onDisk
             self.access = access
             self.surroundings = surroundings
@@ -104,17 +112,22 @@
         }
 
         func deleteRows(_ indexes: IndexSet) {
-            guard finishTyping() else { return }
-            let rows = indexes.map(row)
-            guard change({ $0.deleteRows(rows) }) != nil else { return }
-            updateShown { $0.filter(session.current.isPresent) }
+            guard deleteRows(indexes.map(row)) else { return }
             if let first = indexes.first, shownCount > 0 { jump = GridJump(row: min(first, shownCount - 1), selects: true) }
         }
 
+        func deleteRows(_ rows: [RowID]) -> Bool {
+            guard finishTyping(), change({ $0.deleteRows(rows) }) != nil else { return false }
+            updateShown { $0.filter(session.current.isPresent) }
+            return true
+        }
+
         /// Adds an empty row below another one, or at the end.
-        func addRow(below index: Int?) {
+        func addRow(below index: Int?) { addRow(after: index.map(row)) }
+
+        func addRow(after given: RowID?) {
             guard finishTyping() else { return }
-            let previous = (index ?? shownCount - 1) < 0 ? nil : row(index ?? shownCount - 1)
+            let previous = given ?? (shownCount > 0 ? row(shownCount - 1) : nil)
             guard let new = change({ try $0.addRow(after: previous) }) else { return }
             // It is shown even though it does not match the filter. Otherwise it could not be filled in.
             updateShown { rows in
@@ -122,7 +135,8 @@
                 rows.insert(new, at: previous.flatMap(rows.firstIndex).map { $0 + 1 } ?? 0)
                 return rows
             }
-            jump = self.index(of: new).map { GridJump(row: $0, selects: true) }
+            jump = index(of: new).map { GridJump(row: $0, selects: true) }
+            if showsTree { treeJump = session.current.node(of: new).map { TreeJump(node: $0) } }
         }
 
         /// Makes the changes of an SQL preview. Returns false if they no longer fit the table.
@@ -137,12 +151,14 @@
         func redo() { step { $0.redo() } }
 
         private func step(_ body: (inout EditSession) -> RowID?) {
-            guard finishTyping(), let row = change(body) ?? nil else { return }
+            guard finishTyping(), let row = change(body) else { return }
+            if showsTree, let node = session.lastChanged { treeJump = TreeJump(node: node) }
+            guard let row else { return }
             if isFiltered { updateShown { $0.filter(session.current.isPresent) }; applyFilter() }
             if session.current.isPresent(row) { jump = index(of: row).map { GridJump(row: $0, selects: true) } }
         }
 
-        private func change<Result>(_ body: (inout EditSession) throws -> Result) -> Result? {
+        func change<Result>(_ body: (inout EditSession) throws -> Result) -> Result? {
             guard !isSaving else { return nil }
             do {
                 let result = try body(&session)
@@ -163,62 +179,15 @@
             for position in 0 ..< session.current.rowCount where positions.count < rows.count && session.current.row(at: position) == rows[positions.count] {
                 positions.append(position)
             }
-            shown = (rows, positions)
+            shown = .init(rows: rows, positions: positions)
         }
 
-        // MARK: Filter
-
-        struct FilterChoice: Equatable {
-            var pattern = ""
-            var column: Int?
-            var ignoresCase = true
+        /// - Parameter node: a value to show there, for the tree.
+        func show(tree: Bool, at node: TreeNode? = nil) {
+            guard finishTyping(), tree ? session.current.original.hasTree : session.current.original.hasTable else { return }
+            showsTree = tree
+            treeJump = node.map { TreeJump(node: $0) }
         }
-
-        /// - Parameter delay: waits for more typing before a search starts.
-        func setFilter(_ choice: FilterChoice, delay: Duration = .zero) {
-            guard choice != filter, finishTyping() else { return }
-            filter = choice
-            applyFilter(delay: delay)
-        }
-
-        /// Searches in the background. The table stays as it is until the result is there, and also if the expression cannot be used.
-        func applyFilter(delay: Duration = .zero) {
-            filtering?.cancel()
-            filterProblem = nil
-            isFiltering = false
-            guard !filter.pattern.isEmpty else {
-                if shown != nil { shown = nil; revision += 1 }
-                return
-            }
-            let choice = filter
-            isFiltering = true
-            filtering = Task {
-                do {
-                    try await Task.sleep(for: delay)
-                    let search = try RowFilter(pattern: choice.pattern, column: choice.column, ignoresCase: choice.ignoresCase)
-                    // Rows may be added or deleted during the search. Then it starts again.
-                    while true {
-                        let file = session.current, start = revision
-                        let positions = try await search.positions(in: file)
-                        try Task.checkCancellation()
-                        guard start == revision else { continue }
-                        // A value that is being typed is taken over first, while its row is still where it was.
-                        _ = finishTyping()
-                        shown = (positions.map(file.row(at:)), positions)
-                        break
-                    }
-                    revision += 1
-                    isFiltering = false
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    filterProblem = (error as? FilterProblem)?.message ?? error.localizedDescription
-                    isFiltering = false
-                }
-            }
-        }
-
-        /// Waits until the last search is done.
-        func filterSettled() async { await filtering?.value }
 
         // MARK: Saving
 
@@ -356,38 +325,68 @@
     }
 
     extension FileEditor {
+        // MARK: Filter
+
+        struct FilterChoice: Equatable {
+            var pattern = ""
+            var column: Int?
+            var ignoresCase = true
+        }
+
+        /// - Parameter delay: waits for more typing before a search starts.
+        func setFilter(_ choice: FilterChoice, delay: Duration = .zero) {
+            guard choice != filter, finishTyping() else { return }
+            filter = choice
+            applyFilter(delay: delay)
+        }
+
+        /// Searches in the background. The table stays as it is until the result is there, and also if the expression cannot be used.
+        func applyFilter(delay: Duration = .zero) {
+            filtering?.cancel()
+            filterProblem = nil
+            isFiltering = false
+            guard !filter.pattern.isEmpty else {
+                if shown != nil { shown = nil; revision += 1 }
+                return
+            }
+            let choice = filter
+            isFiltering = true
+            filtering = Task {
+                do {
+                    try await Task.sleep(for: delay)
+                    let search = try RowFilter(pattern: choice.pattern, column: choice.column, ignoresCase: choice.ignoresCase)
+                    // Rows may be added or deleted during the search. Then it starts again.
+                    while true {
+                        let file = session.current, start = revision
+                        let positions = try await search.positions(in: file)
+                        try Task.checkCancellation()
+                        guard start == revision else { continue }
+                        // A value that is being typed is taken over first, while its row is still where it was.
+                        _ = finishTyping()
+                        shown = .init(rows: positions.map(file.row(at:)), positions: positions)
+                        break
+                    }
+                    revision += 1
+                    isFiltering = false
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    filterProblem = (error as? FilterProblem)?.message ?? error.localizedDescription
+                    isFiltering = false
+                }
+            }
+        }
+
+        /// Waits until the last search is done.
+        func filterSettled() async { await filtering?.value }
+    }
+
+    extension FileEditor {
         /// Whether a cell can be changed. If not, the user is told why.
         func canEdit(_ index: Int, column: Int) -> Bool {
             guard !isSaving else { return false }
             guard let problem = session.current.problemEditing(row(index), column: column) else { return true }
             message = problem.message
             return false
-        }
-    }
-
-    /// Writes unsaved changes one after another, away from the main thread.
-    private actor ChangeKeeper {
-        private let folder: RecoveryFolder
-        private let base: [UInt8]
-        private var hasBase: Bool
-        private var digest: Data?
-
-        init(_ folder: RecoveryFolder, base: [UInt8], hasBase: Bool) {
-            self.folder = folder
-            self.base = base
-            self.hasBase = hasBase
-        }
-
-        /// - Parameter session: nil if there is nothing unsaved.
-        func update(_ session: EditSession?) throws {
-            guard let session else {
-                if hasBase { try folder.remove(); hasBase = false }
-                return
-            }
-            if !hasBase { try folder.begin(base); hasBase = true }
-            let known = digest ?? RecoveryFolder.digest(base)
-            digest = known
-            try folder.keep(session, digest: known)
         }
     }
 #endif

@@ -23,7 +23,8 @@ struct JSONRowRemoval {
     let text: SourceText
 
     /// Places without overlap, in order.
-    func ranges(removing isDeleted: (Int) -> Bool) -> [Range<Int>] {
+    /// - Parameter hasMore: whether new rows come after the last row that stays, which then still needs its comma.
+    func ranges(hasMore: Bool = false, removing isDeleted: (Int) -> Bool) -> [Range<Int>] {
         var ranges: [Range<Int>] = []
         var lastKept: Int?
         for row in table.rows.indices {
@@ -34,7 +35,7 @@ struct JSONRowRemoval {
         }
         // A list must not get a comma at its end that was not there before.
         let last = table.rows.count - 1
-        if let lastKept, lastKept < last, place(last).comma == nil, let comma = place(lastKept).comma {
+        if !hasMore, let lastKept, lastKept < last, place(last).comma == nil, let comma = place(lastKept).comma {
             var end = comma + 1
             while text[end] == ASCII.space || text[end] == ASCII.tab { end += 1 }
             // The spaces go too if they were there only for the next row.

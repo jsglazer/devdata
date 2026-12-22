@@ -143,6 +143,20 @@ struct JSONChangeTests {
     }
 
     /// NULL on a missing name leaves it missing, and on a null leaves it null.
+    @Test func worksOnAddedJSONRows() throws {
+        var session = try EditSession(file(#"[{"a": 1, "b": "x"}, {"a": 2, "b": "y"}]"#, .json))
+        let row = try session.addRow(after: session.current.row(at: 1))
+        for (sql, expected) in [
+            ("UPDATE data SET a = 5, b = 6 WHERE a IS NULL", #"{"a": 5, "b": "6"}"#), ("UPDATE data SET a = NULL WHERE a = 5", #"{"a": null, "b": "6"}"#),
+        ] {
+            guard case let .changes(new, _) = try SQLStatement.run(sql, on: session.snapshot, naIsText: false, memory: .unlimited) else { return }
+            #expect(new.matchedRows == 1 && session.apply(new))
+            #expect(try text(session.current.composed().bytes) == #"[{"a": 1, "b": "x"}, {"a": 2, "b": "y"}, "# + expected + "]")
+        }
+        session.undo()
+        #expect(session.current.text(row, column: 0) == "5")
+    }
+
     @Test func nullAndMissingStayApart() throws {
         let text = "[\n  {\"a\": 1, \"b\": 2}, // one\n  {\"a\": null}, // two\n  {},\n  {\n    \"x\": 1, // last\n  },\n]\n"
         let new = try change("UPDATE data SET b = NULL, a = NULL", text, .jsonc)
@@ -276,6 +290,54 @@ struct RandomRemovalTests {
         }
         for name in list.kept { #expect(out.contains(name), "Seed \(seed): \(name)\n\(text)\n->\n\(out)") }
         session.undo()
+        #expect(try session.current.composed().bytes == Array(text.utf8))
+    }
+}
+
+/// New rows among deleted ones and comments of every kind.
+struct RandomAddingTests {
+    private struct Row { let id: RowID; let value: Int }
+
+    /// Without comments and white space.
+    private static func bare(_ text: String) -> String { text.replacing(/\/\*.*?\*\/|\/\/[^\r\n]*/, with: "").replacing(/\s/, with: "") }
+
+    @Test(arguments: 0 ..< 40) func newRowsMoveNoCommentAndFitTheList(group: Int) throws {
+        for number in 0 ..< 60 { try run(seed: UInt64(group * 1000 + number)) }
+    }
+
+    private func run(seed: UInt64) throws {
+        var list = GeneratedList(seed: seed)
+        let text = list.text, count = list.count
+        let original = try file(text, .jsonc)
+        let hasCommaAtEnd = Self.bare(text).hasSuffix(",]")
+        var session = EditSession(original)
+        var rows = (0 ..< count).map { Row(id: session.current.row(at: $0), value: $0) }
+        for number in 0 ..< Int.random(in: 1 ... 6, using: &list.random) {
+            if !rows.isEmpty, list.chance(2) {
+                session.deleteRows([rows.remove(at: Int.random(in: 0 ..< rows.count, using: &list.random)).id])
+            } else {
+                let position = Int.random(in: 0 ... rows.count, using: &list.random)
+                let id = try session.addRow(after: position == 0 ? nil : rows[position - 1].id)
+                try session.set(id, column: 0, to: String(100 + number))
+                rows.insert(Row(id: id, value: 100 + number), at: position)
+            }
+        }
+        #expect((0 ..< session.current.rowCount).map(session.current.row(at:)) == rows.map(\.id))
+        let result = try session.current.composed(), out = DevDataSQLTests.text(result.bytes), seen: Comment = "Seed \(seed)\n\(text)\n->\n\(out)"
+        #expect((0 ..< result.rowCount).map { result.preview(row: $0, column: 0) } == rows.map { String($0.value) }, seen)
+        #expect((0 ..< result.rowCount).allSatisfy { result.value(row: $0, column: 0).map(result.type) == .number }, seen)
+        for (position, row) in rows.enumerated() {
+            let now = Set(result.comments(of: RowID(original: position)))
+            if let before = row.id.original { #expect(now.isSuperset(of: original.comments(of: RowID(original: before))), seen) }
+        }
+        for name in list.kept { #expect(out.contains(name), seen) }
+        if !rows.isEmpty {
+            let bare = Self.bare(out)
+            #expect(bare.hasSuffix(",]") == hasCommaAtEnd && !bare.contains(",,") && !bare.contains("[,"), seen)
+        }
+        let copy = try PropertyListDecoder().decode(EditSession.Record.self, from: PropertyListEncoder().encode(session.record))
+        #expect(try EditSession(bytes: Array(text.utf8), record: copy, memory: .unlimited).current.composed().bytes == result.bytes)
+        while session.canUndo { session.undo() }
         #expect(try session.current.composed().bytes == Array(text.utf8))
     }
 }

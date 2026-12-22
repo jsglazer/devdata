@@ -84,6 +84,40 @@ struct ScaleTests {
         #expect(saved.count < bytes.count)
     }
 
+    /// No limit was agreed for these. All of them happen while the user waits, so they have to be short.
+    @Test func treeAndNewJSONRows() throws {
+        var bytes: [UInt8] = []
+        SampleFile(.json, rows: 1_000_000).write { bytes += $0 }
+        var session = try EditSession(DataFile(bytes: bytes, options: .init(kind: .json)))
+        let clock = ContinuousClock(), before = SystemMemory.used()?.now ?? 0
+        var tree = JSONTree(session.current)
+        let list = tree.file.row(of: tree[1].node) == nil ? 1 : 0
+        func time(_ name: String, _ body: () throws -> Void) rethrows { try print("SCALE tree \(name): \(clock.measure { try body() })") }
+        time("open the list") { tree.setOpen(tree[list].node, true) }
+        #expect(tree.lineCount >= 1_000_001)
+        time("open 200 rows") { for number in 1 ... 200 { tree.setOpen(tree[tree.lineCount - number * 5000].node, true) } }
+        time("read 10,000 lines") { for line in stride(from: 0, to: 1_000_000, by: 100) { _ = tree.text(tree[line]) } }
+        print("SCALE tree memory: \(((SystemMemory.used()?.now ?? 0) - before) / 1_000_000) MB")
+        var row: RowID?
+        try time("add a row") { row = try session.addRow(after: session.current.row(at: 700_000)) }
+        let new = try #require(row), node = try #require(session.current.node(of: new))
+        time("show the changed file") { tree.show(session.current, shown: nil) }
+        time("reveal the new row") { #expect(tree.reveal(node) != nil) }
+        for column in 0 ..< session.current.columnCount {
+            try time("type a number over null in column \(column)") { try session.set(new, column: column, to: "5") }
+        }
+        session.deleteRows([session.current.row(at: 5)])
+        session.markSaved(session.snapshot)
+        var saved: [UInt8] = []
+        try time("compose and check") { saved = try session.savedBytes(memory: SystemMemory.memoryGuard) }
+        #expect(!saved.isEmpty)
+
+        let numbers = Array("[\((0 ..< 1_000_000).map(String.init).joined(separator: ","))]".utf8)
+        var plain = try JSONTree(EditedFile(DataFile(bytes: numbers, options: .init(kind: .json))))
+        time("open a plain list of 1 million numbers") { plain.setOpen(plain[0].node, false); plain.setOpen(plain[0].node, true) }
+        #expect(plain.lineCount == 1_000_001 && plain.text(plain[1_000_000]).value == "999999")
+    }
+
     /// No limit was agreed for these either.
     @Test(arguments: [(SampleFile.Format.csv, DataFile.Kind.csv), (.json, .json)]) func queries(format: SampleFile.Format, kind: DataFile.Kind) throws {
         var bytes: [UInt8] = []

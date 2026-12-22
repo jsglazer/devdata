@@ -159,7 +159,7 @@ final class ViewerModel {
         }
 
         private func startEditing() {
-            guard case let .shown(opened) = state, opened.file.hasTable else { return }
+            guard case let .shown(opened) = state else { return }
             let editing = opened.editing, url = editing.access.url
             let new = FileEditor(
                 editing.session, onDisk: editing.onDisk, access: editing.access, isRecovered: editing.isRecovered, surroundings: surroundings, prompts: prompts,

@@ -19,6 +19,8 @@ public struct EditSession: Sendable {
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
     private var firstState = 0
+    /// What the last undo or redo changed first, to show it in the tree.
+    public private(set) var lastChanged: TreeNode?
     private var lastState = 0
 
     public init(_ file: DataFile) {
@@ -40,7 +42,17 @@ public struct EditSession: Sendable {
     /// Changes one cell. Returns false if it already has this text.
     @discardableResult
     public mutating func set(_ row: RowID, column: Int, to text: String) throws(EditProblem) -> Bool {
-        guard let change = try current.change(row, column: column, to: text) else { return false }
+        try perform(current.change(row, column: column, to: text))
+    }
+
+    /// Changes one value of the tree. Returns false if it already has this text.
+    @discardableResult
+    public mutating func set(_ node: TreeNode, to text: String) throws(EditProblem) -> Bool {
+        try perform(current.change(node, to: text))
+    }
+
+    private mutating func perform(_ change: EditedFile.Change?) -> Bool {
+        guard let change else { return false }
         perform([change])
         return true
     }
@@ -78,6 +90,7 @@ public struct EditSession: Sendable {
         guard let step = undoSteps.popLast() else { return nil }
         for change in step.changes.reversed() { current.apply(change.opposite) }
         redoSteps.append(step)
+        lastChanged = step.changes.first.flatMap(node)
         return step.changes.first.flatMap(row)
     }
 
@@ -86,7 +99,16 @@ public struct EditSession: Sendable {
         guard let step = redoSteps.popLast() else { return nil }
         for change in step.changes { current.apply(change) }
         undoSteps.append(step)
+        lastChanged = step.changes.first.flatMap(node)
         return step.changes.first.flatMap(row)
+    }
+
+    private func node(of change: EditedFile.Change) -> TreeNode? {
+        switch change {
+        case let .value(id, _, _): .value(id)
+        case let .addedCell(row, column, _, _): .addedCell(row, column: column)
+        case let .rows(rows, _): rows.first.flatMap(current.original.node(of:))
+        }
     }
 
     private func row(of change: EditedFile.Change) -> RowID? {

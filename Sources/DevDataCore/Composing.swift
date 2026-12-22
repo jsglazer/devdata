@@ -1,7 +1,7 @@
 /// Making the new content of a file. The original bytes are copied, and only the changed places are replaced.
 extension EditedFile {
     /// Decides between places that start at the same byte.
-    private enum Rank: Int { case rowsBefore, value, rowsAfter }
+    private enum Rank: Int { case rowsBefore, value, comma, rowsAfter }
 
     private struct Place {
         let range: Range<Int>
@@ -39,13 +39,34 @@ extension EditedFile {
 
     private func isInDeletedRow(_ id: ValueID) -> Bool { !deleted.isEmpty && original.row(of: id).map(deleted.contains) == true }
 
-    /// Deleted rows of JSON lists, with their commas and comments.
-    private func rowPlaces(_ index: JSONIndex, _ tables: [JSONTable]) -> [Place] {
-        guard !deleted.isEmpty else { return [] }
-        return tables.enumerated().flatMap { number, table in
-            JSONRowRemoval(index: index, table: table, text: original.text)
-                .ranges { deleted.contains(RowID(original: $0, table: number)) }
-                .map { Place(range: original.text.byteRange($0), bytes: []) }
+    /// Deleted rows of JSON lists, with their commas and comments, and added ones.
+    private func rowPlaces(_ index: JSONIndex, _ tables: [JSONTable]) throws -> [Place] {
+        guard !deleted.isEmpty || !added.isEmpty else { return [] }
+        let text = original.text
+        return try tables.enumerated().flatMap { number, table in
+            let isDeleted = { (row: Int) in deleted.contains(RowID(original: row, table: number)) }
+            // Rows are added to the first table only.
+            let groups = number == 0 ? presentAdded : []
+            let lastKept = table.rows.indices.last { !isDeleted($0) }
+            let removal = JSONRowRemoval(index: index, table: table, text: text)
+            let removed = removal.ranges(hasMore: groups.last.map { $0.after >= lastKept ?? -1 } ?? false, removing: isDeleted)
+            var places = removed.map { Place(range: text.byteRange($0), bytes: []) }
+            if !groups.isEmpty {
+                let new = JSONRowAdding(removal: removal, removed: removed, lastKept: lastKept).insertions(of: groups)
+                places += try new.map { insertion in
+                    let bytes = try original.encoded(insertion.text)
+                    return Place(range: text.byteRange(insertion.position ..< insertion.position), rank: insertion.isComma ? .comma : .rowsAfter, bytes: bytes)
+                }
+            }
+            return places
+        }
+    }
+
+    /// The added rows that are in the table now, by the row they come after.
+    private var presentAdded: [JSONRowAdding.Group] {
+        addedAfter.sorted { $0.key < $1.key }.compactMap { after, rows in
+            let rows = rows.filter { !deleted.contains($0) }.compactMap { $0.added.map { added[$0] } }
+            return rows.isEmpty ? nil : .init(after: after, rows: rows)
         }
     }
 
@@ -63,10 +84,7 @@ extension EditedFile {
         try filled.map { row, values in
             let node = Int(tables[row.table].rows[row.number]), children = Array(index.children(node))
             let spaces = children.last.map { index.spaces(around: $0, isOnly: children.count == 1, in: original.text) } ?? (before: "", colon: ": ")
-            let pairs = values.map { JSONIndex.literal(tables[row.table].columns[$0.column].name) + spaces.colon + original.fileText(
-                ValueID(number: -1),
-                for: $0.edit,
-            ) }
+            let pairs = values.map { JSONIndex.literal(tables[row.table].columns[$0.column].name) + spaces.colon + $0.edit.jsonText }
             let new = children.isEmpty ? pairs.joined(separator: ", ") : pairs.map { "," + spaces.before + $0 }.joined()
             let position = children.last.map { index.range($0).upperBound } ?? index.range(node).lowerBound + 1
             return try Place(range: original.text.byteRange(position ..< position), bytes: original.encoded(new))
@@ -146,9 +164,27 @@ private extension EditedFile {
                 return isRight(value.edit) && new.key(position, in: result.text)?.isSameText(as: value.name) == true
             }
         }
+        // Added rows come before the first row, or where the row they follow ends.
+        let table = tables.first
+        let addedAt = Dictionary(uniqueKeysWithValues: presentAdded.compactMap { group in
+            table.map { (group.after < 0 ? Int($0.rows[0]) : Int(index.nodes[Int($0.rows[group.after])].next), group.rows) }
+        })
+        func areAddedRight(_ node: Int) -> Bool {
+            guard !addedAt.isEmpty, let rows = addedAt[node], let table else { return true }
+            return rows.allSatisfy { row in
+                let cells = row.cells.indices.filter { row[$0].type != .missing }
+                guard position < new.nodes.count, new.kind(position, in: result.text) == .object,
+                      Int(new.nodes[position].next) == position + 1 + cells.count else { return false }
+                position += 1
+                return cells.allSatisfy { column in
+                    defer { position += 1 }
+                    return isRight(row[column]) && new.key(position, in: result.text)?.isSameText(as: table.columns[column].name) == true
+                }
+            }
+        }
         var node = 0
         while node < index.nodes.count {
-            guard areFilledRight(node) else { return false }
+            guard areFilledRight(node), areAddedRight(node) else { return false }
             if !rowStarts.isEmpty, rowStarts[node] != nil { node = Int(index.nodes[node].next); continue }
             guard position < new.nodes.count else { return false }
             if let edit = edits.isEmpty ? nil : edits[ValueID(number: node)] {
@@ -161,7 +197,7 @@ private extension EditedFile {
             node += 1
             position += 1
         }
-        return areFilledRight(node) && position == new.nodes.count
+        return areFilledRight(node) && areAddedRight(node) && position == new.nodes.count
     }
 }
 
@@ -173,7 +209,7 @@ extension DataFile {
     }
 }
 
-private extension JSONIndex {
+extension JSONIndex {
     /// The white space before a value's name, and what is between the name and the value.
     func spaces(around node: Int, isOnly: Bool, in text: SourceText) -> (before: String, colon: String) {
         func isSpace(_ unit: UInt16) -> Bool { [ASCII.space, ASCII.tab, ASCII.lineFeed, ASCII.carriageReturn].contains(unit) }

@@ -14,6 +14,8 @@ public struct ChangeList: Sendable {
         public var table: String?
         /// What the user should know besides: a changed type, or comments that go with a deleted row.
         public var note: String?
+        /// A JSON value that is in no row of a table. `column` is the way to it.
+        public var isOutsideRows = false
     }
 
     private enum Difference: Sendable {
@@ -57,7 +59,7 @@ public struct ChangeList: Sendable {
             case (false, true): found.append(Found(place: (0, added.after, order), difference: .added(row)))
             case (true, false): found.append(Found(place: (0, added.after, order), difference: .deleted(row)))
             case (true, true):
-                for column in added.cells.indices where ExactText(old.added[index].cells[column]) != ExactText(added.cells[column]) {
+                for column in added.cells.indices where !old.added[index][column].isSame(as: added[column]) {
                     found.append(Found(place: (0, added.after, order), difference: .addedCell(row, column: column)))
                 }
             case (false, false): break
@@ -79,9 +81,9 @@ public struct ChangeList: Sendable {
         case let .value(id):
             let row = file.row(of: id)
             return Item(
-                kind: .changed, row: row.map { $0.number + 1 }, column: file.columnName(of: id),
+                kind: .changed, row: row.map { $0.number + 1 }, column: file.columnName(of: id) ?? file.path(of: id),
                 old: old.type(of: id) == .missing ? nil : old.string(id), new: new.type(of: id) == .missing ? nil : new.string(id),
-                table: row.flatMap(tableName), note: typeNote(id),
+                table: row.flatMap(tableName), note: typeNote(id), isOutsideRows: row == nil && file.kind != .csv,
             )
         case let .addedCell(row, column):
             return Item(kind: .changed, row: nil, column: file.columns[column], old: old.text(row, column: column), new: new.text(row, column: column))

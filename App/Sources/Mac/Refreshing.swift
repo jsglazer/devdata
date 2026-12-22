@@ -68,6 +68,8 @@
         /// Continues with the filter and the SQL pane of the same file before it was read again.
         func takeOver(_ old: FileEditor) {
             sql.takeOver(old.sql)
+            show(tree: old.showsTree || !session.current.original.hasTable)
+            guard session.current.original.hasTable else { return }
             var choice = old.filter
             if let column = choice.column {
                 // The column may be in another place now.
