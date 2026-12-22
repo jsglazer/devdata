@@ -246,9 +246,24 @@
     /// The commands for the file in the front window.
     struct EditorCommands: Commands {
         var body: some Commands {
+            CommandGroup(after: .newItem) { RecentItems() }
             CommandGroup(replacing: .saveItem) { FileItems() }
             CommandGroup(replacing: .undoRedo) { UndoItems() }
             CommandGroup(after: .pasteboard) { TableItems() }
+        }
+    }
+
+    private struct RecentItems: View {
+        var body: some View {
+            let urls = RecentFiles.shared.urls
+            Menu("Open Recent") {
+                ForEach(Array(zip(urls, RecentFiles.titles(urls))), id: \.0) { url, title in
+                    // Like a file from the Finder: in a window of its own, never over an open file.
+                    Button(title) { IncomingFiles.shared.receive([url]) }
+                }
+                Divider()
+                Button("Clear Menu") { RecentFiles.shared.clear() }.disabled(urls.isEmpty)
+            }
         }
     }
 

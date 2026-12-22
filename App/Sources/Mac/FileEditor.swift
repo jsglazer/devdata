@@ -19,8 +19,12 @@
     struct EditorSurroundings: Sendable {
         var storage: AppFolders
         var now: @Sendable () -> Date
+        /// Called with each file the user opened.
+        var noteOpened: @MainActor @Sendable (URL) -> Void = { _ in }
 
-        static let app = EditorSurroundings(storage: AppFolders(.applicationSupportDirectory.appending(path: "DevData")), now: { Date() })
+        static let app = EditorSurroundings(
+            storage: AppFolders(.applicationSupportDirectory.appending(path: "DevData")), now: { Date() }, noteOpened: { RecentFiles.shared.add($0) },
+        )
     }
 
     /// Permission to use a file the user chose, for as long as this exists.

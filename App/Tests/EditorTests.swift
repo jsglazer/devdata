@@ -244,6 +244,21 @@
             #expect(made == 2 && first.editor === editor && editor.session.isDirty && prompts.asked.isEmpty, "An open file is not read again")
         }
 
+        @Test func openedFilesAreRememberedButNotRefusedOnes() async throws {
+            final class Noted { var names: [String] = [] }
+            let noted = Noted(), bad = folder.appending(path: "bad.csv")
+            try Data("a,b\n1\n".utf8).write(to: bad)
+            var surroundings = surroundings
+            surroundings.noteOpened = { noted.names.append($0.lastPathComponent) }
+            let model = ViewerModel(surroundings: surroundings, prompts: prompts)
+            for url in [bad, file] { model.open(url); try await settle(model) }
+            model.openSample(.csv, rows: 10)
+            try await settle(model)
+            #expect(noted.names == ["data.csv"])
+            let urls = ["/x/a.csv", "/x/b.csv", "/y/a.csv"].map { URL(filePath: $0) }
+            #expect(RecentFiles.titles(urls) == ["a.csv — /x", "b.csv", "a.csv — /y"])
+        }
+
         // MARK: Filter
 
         @Test func rowsKeepTheirNumbersInAFilteredTable() async throws {

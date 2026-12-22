@@ -1,9 +1,22 @@
 @testable import DevData
 import DevDataCore
+import DevDataFiles
 import DevDataSamples
 import DevStyleKit
 import SwiftUI
 import Testing
+
+extension ViewerModel {
+    /// Does not touch the app's own folders or the list of recent files.
+    static func testing() -> ViewerModel {
+        #if os(macOS)
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            return ViewerModel(surroundings: .init(storage: AppFolders(folder), now: { Date(timeIntervalSince1970: 0) }))
+        #else
+            return ViewerModel()
+        #endif
+    }
+}
 
 /// Scrolls the real grid through 1 million rows and checks that each visible row is the right one in the right place.
 @MainActor @Suite(.serialized)
@@ -104,7 +117,7 @@ struct GridTests {
         let url = folder.appending(path: "Plan.devdraw")
         let data = #"[{"alias": "a", "path": "a.csv", "queries": [{"name": "q", "query": "x SORT y"}]}]"#
         try Data(#"{"format": "devdraw", "version": 1, "pages": [{"id": "p", "objects": []}], "data": \#(data)}"#.utf8).write(to: url)
-        let model = ViewerModel()
+        let model = ViewerModel.testing()
         model.open(url)
         for _ in 0 ..< 2000 { if case .loading = model.state { try await Task.sleep(for: .milliseconds(5)) } }
         guard case let .drawing(name, drawing) = model.state else { Issue.record("\(model.state)"); return }
@@ -125,7 +138,7 @@ struct GridTests {
     }
 
     @Test func aTestFileOpensAndCanBeCancelled() async throws {
-        let model = ViewerModel()
+        let model = ViewerModel.testing()
         model.openSample(.json, rows: 2000)
         for _ in 0 ..< 2000 { if case .loading = model.state { try await Task.sleep(for: .milliseconds(5)) } }
         guard case let .shown(opened) = model.state else { Issue.record("\(model.state)"); return }

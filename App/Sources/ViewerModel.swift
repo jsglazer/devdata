@@ -135,6 +135,13 @@ final class ViewerModel {
             }
         }
 
+        private func noteOpened(_ url: URL) {
+            switch state {
+            case .shown, .drawing: surroundings.noteOpened(url)
+            default: break
+            }
+        }
+
         private func startEditing() {
             guard case let .shown(opened) = state, opened.file.hasTable else { return }
             let editing = opened.editing, url = editing.access.url
@@ -168,7 +175,7 @@ final class ViewerModel {
         // A folder of its own, so that a second window does not write over a test file that is open.
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let url = folder.appending(path: format == .csv ? "Test.csv" : "Test.json")
-        start("Making a test file of \(rows.formatted()) rows…", url: url) {
+        start("Making a test file of \(rows.formatted()) rows…", url: url, isUsersFile: false) {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data().write(to: url)
             let handle = try FileHandle(forWritingTo: url)
@@ -183,7 +190,8 @@ final class ViewerModel {
 
     func cancel() { work?.cancel() }
 
-    private func start(_ message: String, url: URL, _ body: @escaping @Sendable () throws -> State) {
+    /// - Parameter isUsersFile: false for a test file, which is not worth remembering.
+    private func start(_ message: String, url: URL, isUsersFile: Bool = true, _ body: @escaping @Sendable () throws -> State) {
         work?.cancel()
         state = .loading(message)
         #if os(macOS)
@@ -206,6 +214,7 @@ final class ViewerModel {
             }
             #if os(macOS)
                 startEditing()
+                if isUsersFile, case .success = result { noteOpened(url) }
             #endif
         }
     }
