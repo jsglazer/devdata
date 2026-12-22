@@ -1,0 +1,23 @@
+{
+  "originHash" : "2d60a66e860cb93442ec5b6bcfaed3aeb5626995c5b106665510ca45ef70cfbb",
+  "pins" : [
+    {
+      "identity" : "dev-draw",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jsglazer/dev-draw",
+      "state" : {
+        "revision" : "e533100f34f4ab29b2dffcdf0daa004beaf2d5f4"
+      }
+    },
+    {
+      "identity" : "swatex",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PhraseHQ/SwaTex",
+      "state" : {
+        "revision" : "153738a2bcdcb62450ead9ab292989e3de0a449f",
+        "version" : "0.6.0"
+      }
+    }
+  ],
+  "version" : 3
+}

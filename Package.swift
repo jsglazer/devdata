@@ -9,6 +9,11 @@ let package = Package(
         .library(name: "DevDataCore", targets: ["DevDataCore"]),
         .library(name: "DevDataFiles", targets: ["DevDataFiles"]),
         .library(name: "DevDataSamples", targets: ["DevDataSamples"]),
+        .library(name: "DevDataDrawings", targets: ["DevDataDrawings"]),
+    ],
+    dependencies: [
+        // Pinned to one commit (DevDraw 1.0.15), so that DevData reads drawings and queries exactly as that version does.
+        .package(url: "https://github.com/jsglazer/dev-draw", revision: "e533100f34f4ab29b2dffcdf0daa004beaf2d5f4"),
     ],
     targets: [
         // Pure logic: reading, editing and the save steps. No UI framework, and no direct use of files, clock or preferences.
@@ -17,8 +22,11 @@ let package = Package(
         .target(name: "DevDataFiles", dependencies: ["DevDataCore"]),
         // Generated test files with a fixed seed, for the scale tests and the scrolling test in the app.
         .target(name: "DevDataSamples"),
+        // The linked files and queries of DevDraw drawings. The only module that uses DevDraw's code.
+        .target(name: "DevDataDrawings", dependencies: ["DevDataCore", .product(name: "DevDrawCore", package: "dev-draw")]),
         .testTarget(name: "DevDataCoreTests", dependencies: ["DevDataCore"]),
         .testTarget(name: "DevDataFilesTests", dependencies: ["DevDataFiles"]),
+        .testTarget(name: "DevDataDrawingsTests", dependencies: ["DevDataDrawings"]),
         // Time and memory at 1 million rows. Runs only with DEVDATA_SCALE=1, in release mode.
         .testTarget(name: "DevDataScaleTests", dependencies: ["DevDataFiles", "DevDataSamples"]),
     ],

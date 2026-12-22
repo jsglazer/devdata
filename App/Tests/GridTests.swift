@@ -96,6 +96,33 @@ struct GridTests {
         #endif
     }
 
+    @Test func aDrawingOpensAsAListOfItsData() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Plan.devdraw")
+        let data = #"[{"alias": "a", "path": "a.csv", "queries": [{"name": "q", "query": "x SORT y"}]}]"#
+        try Data(#"{"format": "devdraw", "version": 1, "pages": [{"id": "p", "objects": []}], "data": \#(data)}"#.utf8).write(to: url)
+        let model = ViewerModel()
+        model.open(url)
+        for _ in 0 ..< 2000 { if case .loading = model.state { try await Task.sleep(for: .milliseconds(5)) } }
+        guard case let .drawing(name, drawing) = model.state else { Issue.record("\(model.state)"); return }
+        #expect(name == "Plan.devdraw")
+        #expect(drawing.files.first?.queries.first?.devDrawText == "x SORT y")
+        #if os(macOS)
+            // For looking at: the list, and the version at the bottom right.
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: ViewerScreen(model: model).devStyle(AppStyle.store, requested: nil))
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(500))
+            let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: image)
+            try Attachment.record(Array(#require(image.representation(using: .png, properties: [:]))), named: "drawing.png")
+        #endif
+    }
+
     @Test func aTestFileOpensAndCanBeCancelled() async throws {
         let model = ViewerModel()
         model.openSample(.json, rows: 2000)

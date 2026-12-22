@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: 1.0.1
+    MARKETING_VERSION: 1.0.2
     CURRENT_PROJECT_VERSION: 1
     DEVELOPMENT_TEAM: PWGXN26URQ
     CODE_SIGN_STYLE: Automatic
@@ -28,7 +28,7 @@ targetTemplates:
       - path: Sources
     dependencies:
       - package: DevData
-        products: [DevDataCore, DevDataFiles, DevDataSamples]
+        products: [DevDataCore, DevDataFiles, DevDataSamples, DevDataDrawings]
       - package: DevStyleKit
         product: DevStyleKit
     settings:
