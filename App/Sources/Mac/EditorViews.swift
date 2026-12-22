@@ -271,14 +271,34 @@
         }
     }
 
+    /// SwiftUI brings a menu up to date only when it is opened, and macOS ignores the shortcut of an item that is still grey from before.
+    /// So items with a shortcut are never disabled. They look at the front window when they are used, and beep if they have nothing to do.
     private struct FileItems: View {
-        private var model: ViewerModel? { FrontWindow.shared.model }
+        var body: some View {
+            ShortcutItem("Save") { model in model.editor.map { editor in Task { await editor.save() } } != nil }.keyboardShortcut("s")
+            ShortcutItem("Refresh") { $0.refresh() }.keyboardShortcut("r")
+            ShortcutItem("Review Changes…") { model in
+                guard model.editor?.session.isDirty == true else { return false }
+                model.show(.review)
+                return true
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            Button("Restore Previous Version…") { FrontWindow.shared.model?.show(.restore) }.disabled(FrontWindow.shared.model?.editor == nil)
+        }
+    }
+
+    private struct ShortcutItem: View {
+        let title: String
+        /// Returns false if there is nothing to do.
+        let action: @MainActor (ViewerModel) -> Bool
+
+        init(_ title: String, action: @escaping @MainActor (ViewerModel) -> Bool) {
+            self.title = title
+            self.action = action
+        }
 
         var body: some View {
-            let editor = model?.editor
-            Button("Save") { if let editor { Task { await editor.save() } } }.keyboardShortcut("s").disabled(editor == nil)
-            Button("Review Changes…") { model?.show(.review) }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(editor?.session.isDirty != true)
-            Button("Restore Previous Version…") { model?.show(.restore) }.disabled(editor == nil)
+            Button(title) { if FrontWindow.shared.model.map(action) != true { NSSound.beep() } }
         }
     }
 
@@ -297,21 +317,26 @@
     }
 
     private struct TableItems: View {
-        private var model: ViewerModel? { FrontWindow.shared.model }
-
         var body: some View {
             Divider()
-            Button("Add Row") {
-                model?.editor?.addRow(below: (NSApp.keyWindow?.firstResponder as? GridTable)?.selectedRowIndexes.last)
+            ShortcutItem("Add Row") { model in
+                guard let editor = model.editor, editor.session.current.canAddRows else { return false }
+                editor.addRow(below: (NSApp.keyWindow?.firstResponder as? GridTable)?.selectedRowIndexes.last)
+                return true
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
-            .disabled(model?.editor?.session.current.canAddRows != true)
-            Button(model?.editor?.sql.isShown == true ? "Hide SQL" : "Show SQL") {
-                if let editor = model?.editor, editor.finishTyping() { editor.sql.isShown.toggle() }
+            ShortcutItem(FrontWindow.shared.model?.editor?.sql.isShown == true ? "Hide SQL" : "Show SQL") { model in
+                guard let editor = model.editor, editor.finishTyping() else { return false }
+                editor.sql.isShown.toggle()
+                return true
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(model?.editor == nil)
-            Button("Filter…") { model?.focusFilter() }.keyboardShortcut("f").disabled(model?.editor == nil)
+            ShortcutItem("Filter…") { model in
+                guard model.editor != nil else { return false }
+                model.focusFilter()
+                return true
+            }
+            .keyboardShortcut("f")
         }
     }
 #endif

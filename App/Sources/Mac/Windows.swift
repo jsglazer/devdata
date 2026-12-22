@@ -20,7 +20,18 @@
         static func window(of model: ViewerModel) -> NSWindow? { entries.first { $0.model === model }?.window }
 
         static func model(showing url: URL) -> ViewerModel? {
-            models.first { $0.url?.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() && window(of: $0)?.isVisible == true }
+            models.first { $0.url?.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() && window(of: $0).map(isOpen) == true }
+        }
+
+        /// Whether a window was not closed. One in the Dock or in a tab behind another one is open, but macOS calls it invisible.
+        static func isOpen(_ window: NSWindow) -> Bool {
+            window.isVisible || window.isMiniaturized || (window.tabGroup?.windows.count ?? 0) > 1
+        }
+
+        /// The front window with a file, which gets the next tab.
+        static func front(besides new: NSWindow) -> NSWindow? {
+            let windows = models.compactMap(window(of:))
+            return NSApp.orderedWindows.first { $0 !== new && $0.isVisible && windows.contains($0) }
         }
     }
 
@@ -34,28 +45,33 @@
         func leave(_ model: ViewerModel) { if self.model === model { self.model = nil } }
     }
 
-    /// Files that the Finder or another app hands over. Each gets a window of its own, and an open file is never replaced.
+    /// Files that the Finder or another app hands over. Each gets a tab of its own, and an open file is never replaced.
     @MainActor
     final class IncomingFiles {
         static let shared = IncomingFiles()
 
         var makeWindow: () -> Void = {}
-        private var waiting: [URL] = []
+        private var waiting: [@MainActor (ViewerModel) -> Void] = []
         private var isLaunched = false
 
         func receive(_ urls: [URL]) {
             for url in urls {
                 if let model = OpenWindows.model(showing: url), !model.isUnused {
                     OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
-                } else if let model = OpenWindows.models.first(where: { $0.isUnused && OpenWindows.window(of: $0)?.isVisible == true }) {
-                    model.open(url)
-                    OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
-                } else {
-                    waiting.append(url)
-                    if isLaunched { makeWindow() }
-                }
+                } else { open { $0.open(url) } }
             }
             NSApp.activate()
+        }
+
+        /// Opens something in a window that shows nothing yet, or else in a new tab.
+        func open(_ body: @escaping @MainActor (ViewerModel) -> Void) {
+            if let model = OpenWindows.models.first(where: { $0.isUnused && OpenWindows.window(of: $0).map(OpenWindows.isOpen) == true }) {
+                body(model)
+                OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
+            } else {
+                waiting.append(body)
+                if isLaunched { makeWindow() }
+            }
         }
 
         /// Files can arrive before the app can make windows, and then SwiftUI makes none by itself.
@@ -65,7 +81,21 @@
         }
 
         /// A new window takes the file it was made for.
-        func openWaitingFile(in model: ViewerModel) { if model.isUnused, !waiting.isEmpty { model.open(waiting.removeFirst()) } }
+        func openWaitingFile(in model: ViewerModel) {
+            guard model.isUnused, !waiting.isEmpty else { return }
+            waiting.removeFirst()(model)
+            model.wantsTab = true
+            joinTabs(model)
+        }
+
+        /// Puts the window of a new file next to the front one. Called again when the window exists, which can be later.
+        func joinTabs(_ model: ViewerModel) {
+            guard model.wantsTab, let window = OpenWindows.window(of: model) else { return }
+            model.wantsTab = false
+            guard let front = OpenWindows.front(besides: window) else { return }
+            front.addTabbedWindow(window, ordered: .above)
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// The files opened last. macOS keeps the list, with the permission to open them again, and shows it in the Dock as well.
@@ -161,6 +191,7 @@
             private func connect() {
                 guard let window, let model, guardian?.model !== model || window.delegate !== guardian else { return }
                 OpenWindows.add(model, window)
+                IncomingFiles.shared.joinTabs(model)
                 if window.isMainWindow { cameToFront() }
                 let next = (window.delegate as? CloseGuard)?.next ?? window.delegate
                 let guardian = CloseGuard(model: model, next: next)
@@ -188,6 +219,8 @@
             guard let editor = model.editor,
                   !editor.isSettled || !editor.finishTyping() || !editor.isSettled else { return next?.windowShouldClose?(window) ?? true }
             Task {
+                // The question belongs to this file, which can be in a tab behind another one.
+                window.makeKeyAndOrderFront(nil)
                 guard await editor.mayClose() else { return }
                 await editor.release()
                 window.close()

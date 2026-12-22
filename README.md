@@ -2,7 +2,7 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.6 is milestone 3 of 6, plus a read-only list of the data in a DevDraw drawing. The Mac app edits and saves; the iPhone and iPad app shows files only.
+**Status:** in development. Version 1.0.7 is milestone 3 of 6, plus a read-only list of the data in a DevDraw drawing. The Mac app edits and saves; the iPhone and iPad app shows files only.
 
 ## What works now
 
@@ -12,10 +12,11 @@ A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and
 
 On the Mac also:
 
-- **Open from the Finder** or another app, with Open With or `open -a DevData file.csv`. A file that is open already comes to the front. **File > Open Recent** lists the last files.
+- **Open from the Finder** or another app, with Open With or `open -a DevData file.csv`. Each file opens in a new tab, and a file that is open already comes to the front. **File > Open Recent** lists the last files.
+- **Refresh** (Command-R) reads the file again if another program changed it. The filter and the SQL pane stay. If you have unsaved changes, nothing is replaced.
 - **Edit a value**: double-click it, or press Return on a selected row. Return and Tab accept, Option-Return makes a line break, Escape cancels. Nothing typed is "corrected". In JSON a number stays a number and text stays text.
 - **Delete rows** with the context menu or the Delete key. A deleted JSON row takes along the comments on its line and directly above it. **Add rows** in CSV files with Option-Command-N.
-- **SQL** (Option-Command-S): `SELECT` shows its rows below the statement. `UPDATE` and `DELETE` first list every change, and **Apply** makes exactly those changes as one undo step. Nothing is written until you save.
+- **SQL** (Option-Command-S): `SELECT` shows its rows below the statement. `UPDATE` and `DELETE` first list every change, and **Apply** makes exactly those changes as one undo step. Nothing is written until you save. The statements that were carried out are listed at the bottom of the window until you close it.
 - **Undo and redo** every change, also after saving.
 - **Filter** the rows with a regular expression, in all columns or one. Each cell is searched on its own, so `^` and `$` are its start and end.
 - **Review Changes** lists every unsaved change as old and new value. **Save** is the only thing that writes to your file.

@@ -46,6 +46,34 @@
         }
     }
 
+    /// The statements that were carried out, at the bottom of the window. The newest one is last; scroll up for the others.
+    struct SQLHistory: View {
+        @Environment(\.dsTheme) private var theme
+        let entries: [ExecutedSQL]
+
+        var body: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(entries) { entry in
+                        Text(entry.line).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                            .help(entry.statement)
+                            .contextMenu { Button("Copy Statement") { copy(entry.statement) } }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .defaultScrollAnchor(.bottom)
+            .font(theme.monoFont)
+            .frame(height: theme.size("ui-size") * 4.2)
+            .accessibilityLabel("SQL history")
+        }
+
+        private func copy(_ statement: String) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(statement, forType: .string)
+        }
+    }
+
     /// Every change of an UPDATE or DELETE, before it is made.
     struct ChangePreview: View {
         @Environment(\.dsTheme) private var theme

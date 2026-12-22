@@ -11,6 +11,7 @@
     final class SQLModel {
         struct Preview: Identifiable {
             let id = UUID()
+            let statement: String
             let proposal: ProposedChanges
             let typeChanges: Int
             let notes: [String]
@@ -46,6 +47,12 @@
             name.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) != nil ? name : "\"\(name.replacing("\"", with: "\"\""))\""
         }
 
+        /// Continues where the pane was before the file was read again.
+        func takeOver(_ old: SQLModel) {
+            (isShown, text, status, problem) = (old.isShown, old.text, old.status, old.problem)
+            (result, resultNumber) = (old.result, old.resultNumber)
+        }
+
         /// Remembered by DevData. The file is not changed.
         func setNAIsText(_ new: Bool) {
             guard let editor else { return }
@@ -70,25 +77,27 @@
                 let done = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
                 isRunning = false
                 switch done {
-                case let .success((outcome, typeChanges)): show(outcome, typeChanges, time: ContinuousClock.now - start)
+                case let .success((outcome, typeChanges)): show(outcome, of: sql, typeChanges, time: ContinuousClock.now - start)
                 case .failure(is CancellationError): status = "Cancelled"
                 case let .failure(error): problem = Self.text(error)
                 }
             }
         }
 
-        private func show(_ outcome: SQLStatement.Outcome, _ typeChanges: Int, time: Duration) {
+        private func show(_ outcome: SQLStatement.Outcome, of statement: String, _ typeChanges: Int, time: Duration) {
             switch outcome {
             case let .rows(rows):
                 result = rows
                 resultNumber += 1
                 let seconds = time.formatted(.units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 2)))
+                editor?.recordSQL(statement, Self.count(rows.rowCount, "row"))
                 status = (["\(Self.count(rows.rowCount, "row")) in \(seconds)"] + rows.notes).joined(separator: " · ")
             case let .changes(proposal, notes):
                 if proposal.isEmpty {
                     let found = proposal.matchedRows == 0 ? "No rows found." : "\(Self.count(proposal.matchedRows, "row")) found, and none needs a change."
+                    editor?.recordSQL(statement, "no changes")
                     status = ([found] + notes).joined(separator: " · ")
-                } else { preview = Preview(proposal: proposal, typeChanges: typeChanges, notes: notes) }
+                } else { preview = Preview(statement: statement, proposal: proposal, typeChanges: typeChanges, notes: notes) }
             }
         }
 
@@ -105,6 +114,7 @@
                 problem = "The table was changed after this preview, so nothing was done. Run the statement again."
                 return
             }
+            editor?.recordSQL(preview.statement, Self.count(preview.proposal.list.count, "change"))
             status = "\(Self.count(preview.proposal.list.count, "change")) made. Undo takes them back, and Save writes them to the file."
         }
 

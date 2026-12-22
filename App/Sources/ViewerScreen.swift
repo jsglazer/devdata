@@ -1,6 +1,7 @@
 import DevDataCore
 import DevDataDrawings
 import DevDataFiles
+import DevDataSamples
 import DevStyleKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -53,7 +54,12 @@ struct ViewerScreen: View {
         #endif
             .fileImporter(isPresented: $picks, allowedContentTypes: Self.types) { result in
                 // A failure here means that the user closed the panel or the system has already said why.
-                if case let .success(url) = result { model.open(url) }
+                guard case let .success(url) = result else { return }
+                #if os(macOS)
+                    IncomingFiles.shared.receive([url])
+                #else
+                    model.open(url)
+                #endif
             }
         #if os(iOS)
             .sheet(isPresented: $showsSettings) {
@@ -118,6 +124,14 @@ struct ViewerScreen: View {
         }
     }
 
+    private func openSample(_ format: SampleFile.Format) {
+        #if os(macOS)
+            IncomingFiles.shared.open { $0.openSample(format) }
+        #else
+            model.openSample(format)
+        #endif
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if let rowCount, rowCount > 0 {
@@ -126,8 +140,8 @@ struct ViewerScreen: View {
             }
             // Large files for trying things out.
             Menu("Test Files", systemImage: "testtube.2") {
-                Button("1 Million Rows, CSV") { model.openSample(.csv) }
-                Button("1 Million Rows, JSON") { model.openSample(.json) }
+                Button("1 Million Rows, CSV") { openSample(.csv) }
+                Button("1 Million Rows, JSON") { openSample(.json) }
             }
             .help("Test Files")
             #if os(iOS)
@@ -147,9 +161,12 @@ private struct StatusBar: View {
 
     var body: some View {
         HStack(alignment: .lastTextBaseline, spacing: 12) {
+            #if os(macOS)
+                if hasHistory { SQLHistory(entries: model.history) }
+            #endif
             Text(text)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(hasHistory ? 3 : 2)
+                .frame(maxWidth: hasHistory ? 300 : .infinity, alignment: .leading)
                 .accessibilityIdentifier("status")
             if let version = Self.version {
                 Text("v\(version)").fixedSize().accessibilityLabel("Version \(version)").accessibilityIdentifier("version")
@@ -160,6 +177,14 @@ private struct StatusBar: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(theme.color("panel"))
+    }
+
+    private var hasHistory: Bool {
+        #if os(macOS)
+            !model.history.isEmpty
+        #else
+            false
+        #endif
     }
 
     private var text: String {

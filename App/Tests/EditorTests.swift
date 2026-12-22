@@ -32,8 +32,8 @@
     /// The Mac editor with real files, always in a new temporary folder.
     @MainActor
     final class EditorTests {
-        private let folder = FileManager.default.temporaryDirectory.appending(path: "devdata-\(UUID().uuidString)")
-        private let prompts = TestPrompts()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "devdata-\(UUID().uuidString)")
+        let prompts = TestPrompts()
         private let theme = DSTheme.builtinDefault(.light)
         let old = "a,b\r\n1,x\r\n2,\"two\r\nlines\"\r\n3,z\r\n"
         var file: URL { folder.appending(path: "data.csv") }
@@ -52,7 +52,7 @@
         func write(_ text: String) throws { try Data(text.utf8).write(to: file) }
         func disk() throws -> String { try String(contentsOf: file, encoding: .utf8) }
 
-        private func settle(_ model: ViewerModel) async throws {
+        func settle(_ model: ViewerModel) async throws {
             for _ in 0 ..< 2000 { if case .loading = model.state { try await Task.sleep(for: .milliseconds(5)) } }
         }
 

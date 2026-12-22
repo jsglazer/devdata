@@ -54,6 +54,8 @@
         @ObservationIgnored var finishTyping: () -> Bool = { true }
         /// Moves the keyboard to the table, so that Undo means the table and not a text that was typed before.
         @ObservationIgnored var focusTable: () -> Void = {}
+        /// Called with each SQL statement that was carried out, and what came of it.
+        @ObservationIgnored var recordSQL: (_ statement: String, _ outcome: String) -> Void = { _, _ in }
         /// Opens the file again as it is on the disk, and then says where the copy of the lost version is, if there is one.
         @ObservationIgnored var reopen: (_ copy: URL?) -> Void = { _ in }
 
@@ -66,7 +68,7 @@
         @ObservationIgnored private var hasToldAboutKeeping = false
         @ObservationIgnored private var filtering: Task<Void, Never>?
         /// What the disk held when the file was opened or saved last.
-        @ObservationIgnored private var onDisk: [UInt8]
+        @ObservationIgnored private(set) var onDisk: [UInt8]
 
         init(_ session: EditSession, onDisk: [UInt8], access: FileAccess, isRecovered: Bool, surroundings: EditorSurroundings, prompts: any EditorPrompts) {
             self.session = session
@@ -99,14 +101,6 @@
         /// Takes the row itself and not its index, because the shown rows can change while a value is typed.
         func set(_ row: RowID, column: Int, to text: String) -> Bool {
             change { try $0.set(row, column: column, to: text) } != nil
-        }
-
-        /// Whether a cell can be changed. If not, the user is told why.
-        func canEdit(_ index: Int, column: Int) -> Bool {
-            guard !isSaving else { return false }
-            guard let problem = session.current.problemEditing(row(index), column: column) else { return true }
-            message = problem.message
-            return false
         }
 
         func deleteRows(_ indexes: IndexSet) {
@@ -188,7 +182,7 @@
         }
 
         /// Searches in the background. The table stays as it is until the result is there, and also if the expression cannot be used.
-        private func applyFilter(delay: Duration = .zero) {
+        func applyFilter(delay: Duration = .zero) {
             filtering?.cancel()
             filterProblem = nil
             isFiltering = false
@@ -359,6 +353,16 @@
         }
 
         func keepingSettled() async { await keeping?.value }
+    }
+
+    extension FileEditor {
+        /// Whether a cell can be changed. If not, the user is told why.
+        func canEdit(_ index: Int, column: Int) -> Bool {
+            guard !isSaving else { return false }
+            guard let problem = session.current.problemEditing(row(index), column: column) else { return true }
+            message = problem.message
+            return false
+        }
     }
 
     /// Writes unsaved changes one after another, away from the main thread.

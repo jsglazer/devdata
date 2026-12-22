@@ -66,6 +66,14 @@ final class ViewerModel {
         }
 
         var sheet: Sheet?
+        /// The SQL statements that were carried out in this window, oldest first.
+        private(set) var history: [ExecutedSQL] = []
+        /// The editor before the file was read again. The next one continues with its filter and SQL pane.
+        @ObservationIgnored private var refreshed: FileEditor?
+
+        /// Whether the window of this file still has to become a tab.
+        @ObservationIgnored var wantsTab = false
+
         /// Goes up when the filter should get the keyboard.
         private(set) var filterRequests = 0
 
@@ -85,6 +93,7 @@ final class ViewerModel {
         func open(_ url: URL, encoding: TextEncoding? = nil) {
             // Two windows with the same file would only get in each other's way.
             if let other = OpenWindows.model(showing: url), other !== self { OpenWindows.window(of: other)?.makeKeyAndOrderFront(nil); return }
+            if url != self.url { refreshed = nil }
             leaveFile { model in model.load(url, encoding: encoding, unsaved: .ask) }
         }
 
@@ -124,6 +133,13 @@ final class ViewerModel {
             }
         }
 
+        /// Reads the file again. The filter and the SQL pane stay.
+        func readAgain(after old: FileEditor?) {
+            guard let url else { return }
+            refreshed = old ?? refreshed
+            load(url, encoding: refreshed?.session.current.original.encoding, unsaved: old == nil ? .ask : .discard)
+        }
+
         /// Asks about unsaved changes, closes the open file and continues.
         private func leaveFile(then next: @escaping @MainActor (ViewerModel) -> Void) {
             guard let editor else { next(self); return }
@@ -154,6 +170,12 @@ final class ViewerModel {
             }
             if let nextCopy { new.tellAboutCopy(nextCopy) }
             nextCopy = nil
+            new.recordSQL = { [weak self] statement, outcome in
+                guard let self else { return }
+                history = (history + [ExecutedSQL(time: surroundings.now(), statement: statement, outcome: outcome)]).suffix(ExecutedSQL.kept)
+            }
+            if let refreshed { new.takeOver(refreshed) }
+            refreshed = nil
             editor = new
         }
     #else
