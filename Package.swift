@@ -7,6 +7,8 @@ let package = Package(
     platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "DevDataCore", targets: ["DevDataCore"]),
+        .library(name: "DevDataSQL", targets: ["DevDataSQL"]),
+        .library(name: "DevDataSQLChanges", targets: ["DevDataSQLChanges"]),
         .library(name: "DevDataFiles", targets: ["DevDataFiles"]),
         .library(name: "DevDataSamples", targets: ["DevDataSamples"]),
         .library(name: "DevDataDrawings", targets: ["DevDataDrawings"]),
@@ -18,6 +20,10 @@ let package = Package(
     targets: [
         // Pure logic: reading, editing and the save steps. No UI framework, and no direct use of files, clock or preferences.
         .target(name: "DevDataCore"),
+        // SELECT on an opened file, with Apple's SQLite in memory. It refuses everything that would change something.
+        .target(name: "DevDataSQL", dependencies: ["DevDataCore"]),
+        // UPDATE and DELETE with a preview. Only the Mac app links this module, so the iPhone and iPad app has no way to them.
+        .target(name: "DevDataSQLChanges", dependencies: ["DevDataCore", "DevDataSQL"]),
         // The real disk behind the core's file interfaces.
         .target(name: "DevDataFiles", dependencies: ["DevDataCore"]),
         // Generated test files with a fixed seed, for the scale tests and the scrolling test in the app.
@@ -25,10 +31,11 @@ let package = Package(
         // The linked files and queries of DevDraw drawings. The only module that uses DevDraw's code.
         .target(name: "DevDataDrawings", dependencies: ["DevDataCore", .product(name: "DevDrawCore", package: "dev-draw")]),
         .testTarget(name: "DevDataCoreTests", dependencies: ["DevDataCore"]),
+        .testTarget(name: "DevDataSQLTests", dependencies: ["DevDataSQLChanges"]),
         .testTarget(name: "DevDataFilesTests", dependencies: ["DevDataFiles"]),
         .testTarget(name: "DevDataDrawingsTests", dependencies: ["DevDataDrawings"]),
         // Time and memory at 1 million rows. Runs only with DEVDATA_SCALE=1, in release mode.
-        .testTarget(name: "DevDataScaleTests", dependencies: ["DevDataFiles", "DevDataSamples"]),
+        .testTarget(name: "DevDataScaleTests", dependencies: ["DevDataFiles", "DevDataSamples", "DevDataSQLChanges"]),
     ],
     swiftLanguageModes: [.v6],
 )

@@ -11,11 +11,14 @@ extension EditedFile {
 
     /// The new content, read again and checked. This is the only way new file content is made.
     func composed(memory: MemoryGuard = .unlimited) throws -> DataFile {
-        var places: [Place] = edits.compactMap { id, edit in
-            if let row = original.csvRow(of: id), deleted.contains(RowID(original: row)) { return nil }
-            return Place(range: original.text.byteRange(original.range(of: id)), bytes: edit.bytes)
+        var places: [Place] = try edits.compactMap { id, edit in
+            guard id.number >= 0, !isInDeletedRow(id) else { return nil }
+            return try Place(range: original.text.byteRange(original.range(of: id)), bytes: original.encoded(original.fileText(id, for: edit)))
         }
-        if case let .csv(index) = original.content { places += try rowPlaces(index) }
+        switch original.content {
+        case let .csv(index): places += try rowPlaces(index)
+        case let .json(index, tables): places += try rowPlaces(index, tables) + filledPlaces(index, tables)
+        }
         places.sort { ($0.range.lowerBound, $0.rank.rawValue) < ($1.range.lowerBound, $1.rank.rawValue) }
         let size = places.reduce(original.bytes.count) { $0 + $1.bytes.count - $1.range.count }
         try memory.require(size)
@@ -32,6 +35,42 @@ extension EditedFile {
         let result = try DataFile(bytes: bytes, options: original.options, memory: memory)
         guard isExact(result) else { throw SaveProblem.checkFailed }
         return result
+    }
+
+    private func isInDeletedRow(_ id: ValueID) -> Bool { !deleted.isEmpty && original.row(of: id).map(deleted.contains) == true }
+
+    /// Deleted rows of JSON lists, with their commas and comments.
+    private func rowPlaces(_ index: JSONIndex, _ tables: [JSONTable]) -> [Place] {
+        guard !deleted.isEmpty else { return [] }
+        return tables.enumerated().flatMap { number, table in
+            JSONRowRemoval(index: index, table: table, text: original.text)
+                .ranges { deleted.contains(RowID(original: $0, table: number)) }
+                .map { Place(range: original.text.byteRange($0), bytes: []) }
+        }
+    }
+
+    /// Values for names that a row did not have, in the order of the columns.
+    private var filled: [RowID: [(column: Int, edit: Edit)]] {
+        var filled: [RowID: [(column: Int, edit: Edit)]] = [:]
+        for (id, edit) in edits where id.number < 0 {
+            if let place = original.missingPlace(id), !deleted.contains(place.row) { filled[place.row, default: []].append((place.column, edit)) }
+        }
+        return filled.mapValues { $0.sorted { $0.column < $1.column } }
+    }
+
+    /// Writes them after the row's last value, with the same spaces as before that one.
+    private func filledPlaces(_ index: JSONIndex, _ tables: [JSONTable]) throws -> [Place] {
+        try filled.map { row, values in
+            let node = Int(tables[row.table].rows[row.number]), children = Array(index.children(node))
+            let spaces = children.last.map { index.spaces(around: $0, isOnly: children.count == 1, in: original.text) } ?? (before: "", colon: ": ")
+            let pairs = values.map { JSONIndex.literal(tables[row.table].columns[$0.column].name) + spaces.colon + original.fileText(
+                ValueID(number: -1),
+                for: $0.edit,
+            ) }
+            let new = children.isEmpty ? pairs.joined(separator: ", ") : pairs.map { "," + spaces.before + $0 }.joined()
+            let position = children.last.map { index.range($0).upperBound } ?? index.range(node).lowerBound + 1
+            return try Place(range: original.text.byteRange(position ..< position), bytes: original.encoded(new))
+        }
     }
 
     /// Deleted rows with their line endings, and added rows with the line ending of the row before.
@@ -64,9 +103,8 @@ extension EditedFile {
 
     /// Whether the new content has the right number of values, and each changed one reads back exactly.
     private func isExact(_ result: DataFile) -> Bool {
-        let addedValues = (rowCount - original.rowCount) * (canChangeRows ? columnCount : 0)
-        guard result.columnCount == columnCount, result.rowCount == rowCount, result.valueCount == original.valueCount + addedValues else { return false }
-        guard canChangeRows else { return edits.allSatisfy { ExactText(result.string($0.key)) == ExactText($0.value.new) } }
+        if case let .json(index, tables) = original.content, case let .json(newIndex, _) = result.content { return isExact(result, index, tables, newIndex) }
+        guard result.columnCount == columnCount, result.rowCount == rowCount, result.valueCount == (rowCount + 1) * columnCount else { return false }
 
         // Rows may have moved. Values of the header are in row -1 and never move.
         var columnsOfRow: [Int: [Int]] = [:]
@@ -85,6 +123,70 @@ extension EditedFile {
                 ExactText(result.string(ValueID(number: (position + 1) * columnCount + column))) == ExactText(added[number].cells[column])
             }
         }
+    }
+}
+
+private extension EditedFile {
+    /// Walks through both files side by side: the same values in the same order, without the deleted rows and with the new values.
+    func isExact(_ result: DataFile, _ index: JSONIndex, _ tables: [JSONTable], _ new: JSONIndex) -> Bool {
+        let rowStarts = Dictionary(uniqueKeysWithValues: deleted.compactMap { row in row.original.map { (Int(tables[row.table].rows[$0]), true) } })
+        // New values come where the row's own ones end.
+        let filledAt = Dictionary(uniqueKeysWithValues: filled.map { row, values in
+            (Int(index.nodes[Int(tables[row.table].rows[row.number])].next), values.map { (name: tables[row.table].columns[$0.column].name, edit: $0.edit) })
+        })
+        var position = 0
+        func isRight(_ edit: Edit) -> Bool {
+            let id = ValueID(number: position)
+            return position < new.nodes.count && result.type(of: id) == edit.type && result.string(id).isSameText(as: edit.new)
+        }
+        func areFilledRight(_ node: Int) -> Bool {
+            guard !filledAt.isEmpty, let values = filledAt[node] else { return true }
+            return values.allSatisfy { value in
+                defer { position += 1 }
+                return isRight(value.edit) && new.key(position, in: result.text)?.isSameText(as: value.name) == true
+            }
+        }
+        var node = 0
+        while node < index.nodes.count {
+            guard areFilledRight(node) else { return false }
+            if !rowStarts.isEmpty, rowStarts[node] != nil { node = Int(index.nodes[node].next); continue }
+            guard position < new.nodes.count else { return false }
+            if let edit = edits.isEmpty ? nil : edits[ValueID(number: node)] {
+                guard isRight(edit) else { return false }
+            } else {
+                let kind = index.kind(node, in: original.text)
+                guard new.kind(position, in: result.text) == kind else { return false }
+                if kind != .object, kind != .array, index.range(node).count != new.range(position).count { return false }
+            }
+            node += 1
+            position += 1
+        }
+        return areFilledRight(node) && position == new.nodes.count
+    }
+}
+
+extension DataFile {
+    /// The comments that are deleted together with a row.
+    func comments(of row: RowID) -> [String] {
+        guard case let .json(index, tables) = content, let number = row.original else { return [] }
+        return JSONRowRemoval(index: index, table: tables[row.table], text: text).place(number).comments.compactMap(text.string)
+    }
+}
+
+private extension JSONIndex {
+    /// The white space before a value's name, and what is between the name and the value.
+    func spaces(around node: Int, isOnly: Bool, in text: SourceText) -> (before: String, colon: String) {
+        func isSpace(_ unit: UInt16) -> Bool { [ASCII.space, ASCII.tab, ASCII.lineFeed, ASCII.carriageReturn].contains(unit) }
+        let key = Int(nodes[node].key), value = Int(nodes[node].start)
+        var start = key
+        while isSpace(text[start - 1]) { start -= 1 }
+        var colon = value
+        while isSpace(text[colon - 1]) { colon -= 1 }
+        // A comment between the name and the value is not repeated.
+        let hasColon = text[colon - 1] == ASCII.colon
+        let between = hasColon ? ":" + (text.string(colon ..< value) ?? "") : ": "
+        let before = text.string(start ..< key) ?? ""
+        return (before.isEmpty && isOnly && between != ":" ? " " : before, between)
     }
 }
 

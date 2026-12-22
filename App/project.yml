@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: 1.0.5
+    MARKETING_VERSION: 1.0.6
     CURRENT_PROJECT_VERSION: 1
     DEVELOPMENT_TEAM: PWGXN26URQ
     CODE_SIGN_STYLE: Automatic
@@ -49,6 +49,10 @@ targets:
   DevData-macOS:
     templates: [App]
     platform: macOS
+    # Not in the iPhone and iPad app, which must have no way to UPDATE and DELETE.
+    dependencies:
+      - package: DevData
+        products: [DevDataSQL, DevDataSQLChanges]
     settings:
       base:
         ENABLE_HARDENED_RUNTIME: YES

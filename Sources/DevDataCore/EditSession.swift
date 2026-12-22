@@ -9,7 +9,7 @@ public struct EditSession: Sendable {
     /// Marks one moment of the session, for a save that finishes later.
     public struct Snapshot: Sendable {
         public let file: EditedFile
-        fileprivate let state: Int
+        let state: Int
     }
 
     public private(set) var current: EditedFile
@@ -45,8 +45,7 @@ public struct EditSession: Sendable {
         return true
     }
 
-    public mutating func deleteRows(_ rows: [RowID]) throws(EditProblem) {
-        guard current.canChangeRows else { throw .rowsAreFixed }
+    public mutating func deleteRows(_ rows: [RowID]) {
         let rows = rows.filter(current.isPresent)
         if !rows.isEmpty { perform([.rows(rows, areDeleted: true)]) }
     }
@@ -56,6 +55,14 @@ public struct EditSession: Sendable {
         let new = try current.prepareRow(after: row)
         perform([new.change])
         return new.row
+    }
+
+    /// Makes the changes of a preview, exactly as they were shown, as one step. Nothing is computed again.
+    /// Returns false if something else was changed since the preview.
+    public mutating func apply(_ proposal: ProposedChanges) -> Bool {
+        guard proposal.state == state else { return false }
+        if !proposal.changes.isEmpty { perform(proposal.changes) }
+        return true
     }
 
     private mutating func perform(_ changes: [EditedFile.Change]) {
@@ -84,7 +91,7 @@ public struct EditSession: Sendable {
 
     private func row(of change: EditedFile.Change) -> RowID? {
         switch change {
-        case let .value(id, _, _): current.original.row(of: id).map(RowID.init(original:))
+        case let .value(id, _, _): current.original.row(of: id)
         case let .addedCell(row, _, _, _): row
         case let .rows(rows, _): rows.first
         }

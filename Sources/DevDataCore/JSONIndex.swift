@@ -69,6 +69,25 @@ struct JSONIndex: Sendable {
         return false
     }
 
+    /// Whether two keys are the same text, however they are spelled. Makes no text unless a key has an escape such as `\u0061`.
+    func isSameName(_ first: UInt32, _ second: UInt32, in text: SourceText) -> Bool {
+        if isSameSpelling(first, second, in: text) { return true }
+        guard Self.hasEscape(first, in: text) || Self.hasEscape(second, in: text) else { return false }
+        func name(_ start: UInt32) -> ExactText? {
+            text.string(Int(start) ..< Self.endOfString(from: Int(start), in: text)).map { ExactText(Self.unescaped($0) ?? $0) }
+        }
+        return name(first) == name(second)
+    }
+
+    private static func hasEscape(_ key: UInt32, in text: SourceText) -> Bool {
+        var position = Int(key) + 1
+        while text[position] != ASCII.quote {
+            if text[position] == ASCII.backslash { return true }
+            position += 1
+        }
+        return false
+    }
+
     /// The text a JSON string stands for. Nil if it has half of a surrogate pair, which no text can hold.
     static func unescaped(_ literal: String) -> String? {
         let inner = literal.utf8.dropFirst().dropLast()

@@ -15,6 +15,22 @@ public struct AppFolders: Sendable {
         ConflictCopyFolders([file.resolvingSymlinksInPath().deletingLastPathComponent(), root.appending(path: "Conflict Copies")])
     }
 
+    /// What the user chose for a file. The file itself never says so.
+    public func settings(of file: URL) throws -> FileSettings {
+        do { return try PropertyListDecoder().decode(FileSettings.self, from: Data(contentsOf: settingsURL(file))) } catch let error as NSError
+            where error.isMissingFile
+        {
+            return FileSettings()
+        }
+    }
+
+    public func keep(_ settings: FileSettings, of file: URL) throws {
+        try FileManager.default.createDirectory(at: settingsURL(file).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListEncoder().encode(settings).write(to: settingsURL(file), options: .atomic)
+    }
+
+    private func settingsURL(_ file: URL) -> URL { root.appending(path: "File Settings").appending(path: Self.key(file) + ".plist") }
+
     /// The files whose unsaved changes are kept, for example after a crash.
     public func filesWithUnsavedChanges() throws -> [URL] {
         guard FileManager.default.fileExists(atPath: recoveries.path) else { return [] }
@@ -37,6 +53,13 @@ public struct AppFolders: Sendable {
     private static func key(_ file: URL) -> String {
         SHA256.hash(data: Data(file.resolvingSymlinksInPath().path.utf8)).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
     }
+}
+
+public struct FileSettings: Codable, Equatable, Sendable {
+    /// Whether SQL takes NA for an ordinary text, for example the country code of Namibia.
+    public var naIsText: Bool
+
+    public init(naIsText: Bool = false) { self.naIsText = naIsText }
 }
 
 /// The unsaved changes of one file, kept until they are saved or discarded. Holds the content the changes were made in as well,

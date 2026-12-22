@@ -27,19 +27,6 @@
         )
     }
 
-    /// Permission to use a file the user chose, for as long as this exists.
-    final class FileAccess: Sendable {
-        let url: URL
-        private let isScoped: Bool
-
-        init(_ url: URL) {
-            self.url = url
-            isScoped = url.startAccessingSecurityScopedResource()
-        }
-
-        deinit { if isScoped { url.stopAccessingSecurityScopedResource() } }
-    }
-
     /// One open file on the Mac: its changes, the filter, saving, and keeping unsaved changes for after a crash.
     @MainActor @Observable
     final class FileEditor {
@@ -60,8 +47,13 @@
         /// The rows that match the filter and where they are in the table, or nil without a filter.
         private var shown: (rows: [RowID], positions: [Int])?
 
+        /// The SQL pane below the table.
+        @ObservationIgnored private(set) lazy var sql = SQLModel(self, storage: surroundings.storage)
+
         /// Takes over a value that is still being typed. Returns false if it was refused and is still open.
         @ObservationIgnored var finishTyping: () -> Bool = { true }
+        /// Moves the keyboard to the table, so that Undo means the table and not a text that was typed before.
+        @ObservationIgnored var focusTable: () -> Void = {}
         /// Opens the file again as it is on the disk, and then says where the copy of the lost version is, if there is one.
         @ObservationIgnored var reopen: (_ copy: URL?) -> Void = { _ in }
 
@@ -120,7 +112,7 @@
         func deleteRows(_ indexes: IndexSet) {
             guard finishTyping() else { return }
             let rows = indexes.map(row)
-            guard change({ try $0.deleteRows(rows) }) != nil else { return }
+            guard change({ $0.deleteRows(rows) }) != nil else { return }
             updateShown { $0.filter(session.current.isPresent) }
             if let first = indexes.first, shownCount > 0 { jump = GridJump(row: min(first, shownCount - 1), selects: true) }
         }
@@ -137,6 +129,14 @@
                 return rows
             }
             jump = self.index(of: new).map { GridJump(row: $0, selects: true) }
+        }
+
+        /// Makes the changes of an SQL preview. Returns false if they no longer fit the table.
+        func apply(_ proposal: ProposedChanges) -> Bool {
+            guard finishTyping(), change({ $0.apply(proposal) }) == true else { return false }
+            focusTable()
+            if isFiltered { updateShown { $0.filter(session.current.isPresent) }; applyFilter() }
+            return true
         }
 
         func undo() { step { $0.undo() } }
@@ -333,6 +333,7 @@
         /// The file is closed: its unsaved changes are no longer kept.
         func release() async {
             filtering?.cancel()
+            sql.cancel()
             await keeping?.value
             do { try await keeper.update(nil) } catch { message = error.localizedDescription }
         }

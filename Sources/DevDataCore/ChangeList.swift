@@ -10,6 +10,10 @@ public struct ChangeList: Sendable {
         public let column: String?
         public let old: String?
         public let new: String?
+        /// The list inside a JSON file, if there are several.
+        public var table: String?
+        /// What the user should know besides: a changed type, or comments that go with a deleted row.
+        public var note: String?
     }
 
     private enum Difference: Sendable {
@@ -17,6 +21,12 @@ public struct ChangeList: Sendable {
         case addedCell(RowID, column: Int)
         case added(RowID)
         case deleted(RowID)
+    }
+
+    private struct Found {
+        /// Table, row, and place in the row.
+        let place: (Int, Int, Int)
+        let difference: Difference
     }
 
     private let old: EditedFile
@@ -28,53 +38,73 @@ public struct ChangeList: Sendable {
         self.old = old
         self.new = new
         let file = new.original
-        var found: [(row: Int, order: Int, difference: Difference)] = []
-        for id in Set(old.edits.keys).union(new.edits.keys) where ExactText(old.string(id)) != ExactText(new.string(id)) {
+        var found: [Found] = []
+        for id in Set(old.edits.keys).union(new.edits.keys) where old.type(of: id) != new.type(of: id) || !old.string(id).isSameText(as: new.string(id)) {
             let row = file.row(of: id)
             // A row that is there in only one of the two is listed as a whole.
-            if let row, !old.isPresent(RowID(original: row)) || !new.isPresent(RowID(original: row)) { continue }
-            found.append((row ?? -1, id.number, .value(id)))
+            if let row, !old.isPresent(row) || !new.isPresent(row) { continue }
+            // A name that the row did not have comes after those it has.
+            found.append(Found(place: (row?.table ?? 0, row?.number ?? -1, id.number < 0 ? file.valueCount - id.number : id.number), difference: .value(id)))
         }
         for row in old.deleted.symmetricDifference(new.deleted) where !row.isAdded {
-            found.append((row.number, 0, new.isPresent(row) ? .added(row) : .deleted(row)))
+            found.append(Found(place: (row.table, row.number, 0), difference: new.isPresent(row) ? .added(row) : .deleted(row)))
         }
         for (index, added) in new.added.enumerated() {
             let row = RowID(added: index)
             // After all values of the row before.
             let order = Int.max / 2 + (new.addedAfter[added.after]?.firstIndex(of: row) ?? 0)
             switch (old.isPresent(row), new.isPresent(row)) {
-            case (false, true): found.append((added.after, order, .added(row)))
-            case (true, false): found.append((added.after, order, .deleted(row)))
+            case (false, true): found.append(Found(place: (0, added.after, order), difference: .added(row)))
+            case (true, false): found.append(Found(place: (0, added.after, order), difference: .deleted(row)))
             case (true, true):
                 for column in added.cells.indices where ExactText(old.added[index].cells[column]) != ExactText(added.cells[column]) {
-                    found.append((added.after, order, .addedCell(row, column: column)))
+                    found.append(Found(place: (0, added.after, order), difference: .addedCell(row, column: column)))
                 }
             case (false, false): break
             }
         }
-        differences = found.sorted { ($0.row, $0.order) < ($1.row, $1.order) }.map(\.difference)
+        differences = found.sorted { $0.place < $1.place }.map(\.difference)
     }
 
     public var count: Int { differences.count }
 
+    /// How many values become another type, such as text instead of a number.
+    public var typeChangeCount: Int {
+        differences.count { if case let .value(id) = $0 { typeNote(id) != nil } else { false } }
+    }
+
     public subscript(index: Int) -> Item {
+        let file = new.original
         switch differences[index] {
         case let .value(id):
-            Item(
-                kind: .changed,
-                row: new.original.row(of: id).map { $0 + 1 },
-                column: new.original.columnName(of: id),
-                old: old.string(id),
-                new: new.string(id),
+            let row = file.row(of: id)
+            return Item(
+                kind: .changed, row: row.map { $0.number + 1 }, column: file.columnName(of: id),
+                old: old.type(of: id) == .missing ? nil : old.string(id), new: new.type(of: id) == .missing ? nil : new.string(id),
+                table: row.flatMap(tableName), note: typeNote(id),
             )
         case let .addedCell(row, column):
-            Item(kind: .changed, row: nil, column: new.original.columns[column], old: old.text(row, column: column), new: new.text(row, column: column))
-        case let .added(row): Item(kind: .added, row: row.original.map { $0 + 1 }, column: nil, old: nil, new: Self.summary(row, in: new))
-        case let .deleted(row): Item(kind: .deleted, row: row.original.map { $0 + 1 }, column: nil, old: Self.summary(row, in: old), new: nil)
+            return Item(kind: .changed, row: nil, column: file.columns[column], old: old.text(row, column: column), new: new.text(row, column: column))
+        case let .added(row):
+            return Item(kind: .added, row: number(row), column: nil, old: nil, new: Self.summary(row, in: new), table: tableName(row))
+        case let .deleted(row):
+            let comments = file.comments(of: row).joined(separator: " ")
+            return Item(
+                kind: .deleted, row: number(row), column: nil, old: Self.summary(row, in: old), new: nil,
+                table: tableName(row), note: comments.isEmpty ? nil : "With comment: \(comments)",
+            )
         }
     }
 
+    private func number(_ row: RowID) -> Int? { row.original.map { $0 + 1 } }
+    private func tableName(_ row: RowID) -> String? { new.original.tableCount > 1 ? new.original.tableName(row.table) : nil }
+
+    private func typeNote(_ id: ValueID) -> String? {
+        let before = old.type(of: id), after = new.type(of: id)
+        return before == after ? nil : "\(before.name) → \(after.name)"
+    }
+
     private static func summary(_ row: RowID, in file: EditedFile) -> String {
-        (0 ..< file.columnCount).map { file.text(row, column: $0) ?? "" }.joined(separator: " · ")
+        (0 ..< file.original.columnCount(of: row.table)).map { file.text(row, column: $0) ?? "" }.joined(separator: " · ")
     }
 }

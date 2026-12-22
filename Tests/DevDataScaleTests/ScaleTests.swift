@@ -1,6 +1,8 @@
 import DevDataCore
 import DevDataFiles
 import DevDataSamples
+import DevDataSQL
+import DevDataSQLChanges
 import Foundation
 import Testing
 
@@ -71,7 +73,7 @@ struct ScaleTests {
         }
         guard kind == .csv else { return }
         let rows = stride(from: 0, to: 1_000_000, by: 2).map(session.current.row(at:))
-        try print("SCALE deleting every second row: \(clock.measure { try session.deleteRows(rows) })")
+        print("SCALE deleting every second row: \(clock.measure { session.deleteRows(rows) })")
         print("SCALE undo: \(clock.measure { session.undo() })")
         session.redo()
         try print("SCALE adding a row: \(clock.measure { _ = try session.addRow(after: session.current.row(at: 400_000)) })")
@@ -80,5 +82,39 @@ struct ScaleTests {
         var saved: [UInt8] = []
         try print("SCALE composing and checking: \(clock.measure { saved = try session.savedBytes(memory: .unlimited) })")
         #expect(saved.count < bytes.count)
+    }
+
+    /// No limit was agreed for these either.
+    @Test(arguments: [(SampleFile.Format.csv, DataFile.Kind.csv), (.json, .json)]) func queries(format: SampleFile.Format, kind: DataFile.Kind) throws {
+        var bytes: [UInt8] = []
+        SampleFile(format, rows: 1_000_000).write { bytes += $0 }
+        var session = try EditSession(DataFile(bytes: bytes, options: .init(kind: kind)))
+        let clock = ContinuousClock()
+        for sql in [
+            "SELECT * FROM data", "SELECT id FROM data WHERE amount > 50000 AND state = 'MS'", "SELECT state, count(*), avg(amount) FROM data GROUP BY state",
+            "SELECT id, amount FROM data ORDER BY amount DESC", "SELECT count(*) FROM data a JOIN data b ON a.id = b.id",
+        ] {
+            var rows = 0
+            let time = try clock.measure { rows = try SQL.select(sql, in: session.current, memory: SystemMemory.memoryGuard).rowCount }
+            print("SCALE \(kind.rawValue) \(sql): \(rows) rows in \(time)")
+        }
+        for sql in ["UPDATE data SET amount = round(amount * 1.1, 2)", "DELETE FROM data WHERE year < 2010"] {
+            var proposal: ProposedChanges?
+            let time = try clock.measure {
+                guard case let .changes(new, _) = try SQLStatement.run(sql, on: session.snapshot, naIsText: false, memory: SystemMemory.memoryGuard)
+                else { return }
+                proposal = new
+            }
+            let new = try #require(proposal)
+            var isApplied = false
+            let applying = clock.measure { isApplied = session.apply(new) }
+            #expect(isApplied)
+            print("SCALE \(kind.rawValue) \(sql): \(new.list.count) changes in \(time), applied in \(applying)")
+        }
+        session.markSaved(session.snapshot)
+        var saved: [UInt8] = []
+        let time = try clock.measure { saved = try session.savedBytes(memory: SystemMemory.memoryGuard) }
+        #expect(!saved.isEmpty)
+        print("SCALE \(kind.rawValue) composing and checking: \(time); peak \((SystemMemory.used()?.peak ?? 0) / 1_000_000) MB")
     }
 }

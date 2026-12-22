@@ -35,7 +35,7 @@ struct RowFilterTests {
         try session.set(RowID(original: 0), column: 0, to: "new")
         let row = try session.addRow(after: RowID(original: 2))
         try session.set(row, column: 0, to: "new too")
-        try session.deleteRows([RowID(original: 1)])
+        session.deleteRows([RowID(original: 1)])
         #expect(try await rows("new", in: session.current) == [0, 2])
         #expect(try await rows("^[12]$", in: session.current) == [])
     }

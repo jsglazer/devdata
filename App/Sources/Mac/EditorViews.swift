@@ -15,7 +15,10 @@
         var body: some View {
             VStack(spacing: 0) {
                 filterBar
-                GridView(editor: editor, revision: editor.revision, theme: theme, jump: jump)
+                VSplitView {
+                    GridView(editor: editor, revision: editor.revision, theme: theme, jump: jump).frame(minHeight: 80, maxHeight: .infinity)
+                    if editor.sql.isShown { SQLPane(model: editor.sql).frame(minHeight: 150, idealHeight: 280, maxHeight: .infinity) }
+                }
             }
             .onChange(of: focusesFilter) { isFilterFocused = true }
         }
@@ -96,7 +99,7 @@
 
         func makeNSView(context: Context) -> NSScrollView {
             let table = NSTableView()
-            for (title, width) in zip(Source.titles, [70, 130, 210, 210] as [CGFloat]) {
+            for (title, width) in zip(Source.titles, [70, 130, 210, 210, 180] as [CGFloat]) {
                 let column = NSTableColumn(identifier: .init(title))
                 column.title = title
                 column.width = width
@@ -119,7 +122,7 @@
 
         @MainActor
         final class Source: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-            static let titles = ["Row", "Column", "Old Value", "New Value"]
+            static let titles = ["Row", "Column", "Old Value", "New Value", "Note"]
             private let changes: ChangeList
             private let theme: DSTheme
 
@@ -147,7 +150,8 @@
 
             static func text(_ item: ChangeList.Item, _ title: String) -> String {
                 switch title {
-                case "Row": item.row.map(String.init) ?? "new"
+                case "Row": [item.table, item.row.map(String.init) ?? "new"].compactMap(\.self).joined(separator: " ")
+                case "Note": item.note ?? ""
                 case "Column":
                     switch item.kind {
                     case .added: "Row added"
@@ -301,7 +305,12 @@
                 model?.editor?.addRow(below: (NSApp.keyWindow?.firstResponder as? GridTable)?.selectedRowIndexes.last)
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
-            .disabled(model?.editor?.session.current.canChangeRows != true)
+            .disabled(model?.editor?.session.current.canAddRows != true)
+            Button(model?.editor?.sql.isShown == true ? "Hide SQL" : "Show SQL") {
+                if let editor = model?.editor, editor.finishTyping() { editor.sql.isShown.toggle() }
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option])
+            .disabled(model?.editor == nil)
             Button("Filter…") { model?.focusFilter() }.keyboardShortcut("f").disabled(model?.editor == nil)
         }
     }

@@ -25,16 +25,7 @@
             let font = theme.platformFont("ui-font", sizeToken: "ui-size")
             textView.isRichText = false
             textView.allowsUndo = true
-            textView.isAutomaticQuoteSubstitutionEnabled = false
-            textView.isAutomaticDashSubstitutionEnabled = false
-            textView.isAutomaticTextReplacementEnabled = false
-            textView.isAutomaticSpellingCorrectionEnabled = false
-            textView.isAutomaticDataDetectionEnabled = false
-            textView.isAutomaticLinkDetectionEnabled = false
-            textView.isContinuousSpellCheckingEnabled = false
-            textView.isGrammarCheckingEnabled = false
-            textView.smartInsertDeleteEnabled = false
-            textView.inlinePredictionType = .no
+            textView.typesExactly()
             textView.font = font
             textView.textColor = theme.platformColor("fg")
             textView.insertionPointColor = theme.platformColor("fg")

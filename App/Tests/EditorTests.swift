@@ -35,8 +35,8 @@
         private let folder = FileManager.default.temporaryDirectory.appending(path: "devdata-\(UUID().uuidString)")
         private let prompts = TestPrompts()
         private let theme = DSTheme.builtinDefault(.light)
-        private let old = "a,b\r\n1,x\r\n2,\"two\r\nlines\"\r\n3,z\r\n"
-        private var file: URL { folder.appending(path: "data.csv") }
+        let old = "a,b\r\n1,x\r\n2,\"two\r\nlines\"\r\n3,z\r\n"
+        var file: URL { folder.appending(path: "data.csv") }
         private var surroundings: EditorSurroundings { .init(
             storage: AppFolders(folder.appending(path: "App")),
             now: { Date(timeIntervalSince1970: 1_800_000_000) },
@@ -49,14 +49,14 @@
 
         deinit { try? FileManager.default.removeItem(at: folder) }
 
-        private func write(_ text: String) throws { try Data(text.utf8).write(to: file) }
-        private func disk() throws -> String { try String(contentsOf: file, encoding: .utf8) }
+        func write(_ text: String) throws { try Data(text.utf8).write(to: file) }
+        func disk() throws -> String { try String(contentsOf: file, encoding: .utf8) }
 
         private func settle(_ model: ViewerModel) async throws {
             for _ in 0 ..< 2000 { if case .loading = model.state { try await Task.sleep(for: .milliseconds(5)) } }
         }
 
-        private func open() async throws -> (model: ViewerModel, editor: FileEditor) {
+        func open() async throws -> (model: ViewerModel, editor: FileEditor) {
             let model = ViewerModel(surroundings: surroundings, prompts: prompts)
             model.open(file)
             try await settle(model)

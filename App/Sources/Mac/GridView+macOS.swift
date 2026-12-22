@@ -67,6 +67,7 @@
                     typing?.close()
                     makeColumns(editor.session.current.original.columns)
                     editor.finishTyping = { [weak self] in self?.typing?.finish() ?? true }
+                    editor.focusTable = { [weak self] in if let table = self?.table { table.window?.makeFirstResponder(table) } }
                     column = 0
                 }
                 self.editor = editor
@@ -76,7 +77,7 @@
                 table.gridColor = theme.platformColor("border")
                 table.rowHeight = GridMetrics.rowHeight(fontSize: theme.size("ui-size"))
                 table.reloadData()
-                if isNewFile { table.deselectAll(nil); table.scroll(.zero) }
+                if isNewFile { table.deselectAll(nil); table.scrollToTop() }
             }
             // One comes from the toolbar and one from the last change.
             let jumps = [jump, editor.jump].compactMap(\.self)
@@ -170,11 +171,11 @@
             menu.removeAllItems()
             guard let editor, table.clickedRow >= 0 else { return }
             if !table.selectedRowIndexes.contains(table.clickedRow) { table.selectRowIndexes([table.clickedRow], byExtendingSelection: false) }
-            let count = table.selectedRowIndexes.count, canChangeRows = editor.session.current.canChangeRows && !editor.isSaving
+            let count = table.selectedRowIndexes.count, canAddRows = editor.session.current.canAddRows && !editor.isSaving
             add("Edit Value", #selector(doubleClicked), isEnabled: table.clickedColumn > 0 && !editor.isSaving, to: menu)
             menu.addItem(.separator())
-            add("Add Row Below", #selector(addRowBelow), isEnabled: canChangeRows, to: menu)
-            add(count == 1 ? "Delete Row" : "Delete \(count.formatted()) Rows", #selector(deleteFromMenu), isEnabled: canChangeRows, to: menu)
+            add("Add Row Below", #selector(addRowBelow), isEnabled: canAddRows, to: menu)
+            add(count == 1 ? "Delete Row" : "Delete \(count.formatted()) Rows", #selector(deleteFromMenu), isEnabled: !editor.isSaving, to: menu)
         }
 
         private func add(_ title: String, _ action: Selector, isEnabled: Bool, to menu: NSMenu) {
@@ -186,6 +187,11 @@
 
         @objc private func addRowBelow() { editor?.addRow(below: table.clickedRow) }
         @objc private func deleteFromMenu() { deleteSelectedRows() }
+    }
+
+    extension NSTableView {
+        /// The first row right below the header, which lies over the top of the rows.
+        func scrollToTop() { scroll(NSPoint(x: 0, y: -(headerView?.frame.height ?? 0))) }
     }
 
     /// A table that edits with Return and deletes with the delete key.
@@ -202,7 +208,7 @@
         }
     }
 
-    private final class GridRowView: NSTableRowView {
+    final class GridRowView: NSTableRowView {
         var color: NSColor?
         /// Keeps the text colours of the style readable on a selected row.
         override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
@@ -213,7 +219,7 @@
         }
     }
 
-    private final class GridCell: NSTableCellView {
+    final class GridCell: NSTableCellView {
         private let label = NSTextField(labelWithString: "")
 
         init(identifier: NSUserInterfaceItemIdentifier) {

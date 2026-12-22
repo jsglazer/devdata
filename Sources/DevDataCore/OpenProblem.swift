@@ -39,7 +39,7 @@ public struct MemoryGuard: Sendable {
     }
 
     /// Called at regular steps of every long loop: stops when the user cancels or memory runs low.
-    func checkpoint() throws {
+    package func checkpoint() throws {
         try Task.checkCancellation()
         guard let free = available(), free < Self.reserve / 2 else { return }
         throw OpenProblem.notEnoughMemory(needed: Self.reserve / 2, available: free)

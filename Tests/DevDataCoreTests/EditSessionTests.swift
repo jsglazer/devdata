@@ -11,7 +11,7 @@ struct EditSessionTests {
         #expect(!session.isDirty && !session.canUndo && !session.canRedo)
         #expect(try !session.set(session.current.row(at: 0), column: 0, to: "1"), "The same text is no step")
         try session.set(session.current.row(at: 0), column: 0, to: "5")
-        try session.deleteRows([session.current.row(at: 1)])
+        session.deleteRows([session.current.row(at: 1)])
         #expect(try text(session) == "a,b\n5,x\n")
         #expect(session.undo() == RowID(original: 1))
         #expect(try text(session) == "a,b\n5,x\n2,y\n")
@@ -64,7 +64,7 @@ struct EditSessionTests {
     ])
     func aDeletedRowTakesItsLineEndingAlong(file: String, rows: [Int], expected: String) throws {
         var session = try session(file)
-        try session.deleteRows(rows.map(session.current.row(at:)))
+        session.deleteRows(rows.map(session.current.row(at:)))
         #expect(try text(session) == expected)
         session.undo()
         #expect(try text(session) == file)
@@ -75,7 +75,7 @@ struct EditSessionTests {
         let first = try session.addRow(after: session.current.row(at: 1))
         _ = try session.addRow(after: first)
         try session.set(first, column: 0, to: "3")
-        try session.deleteRows([RowID(original: 1)])
+        session.deleteRows([RowID(original: 1)])
         #expect(try text(session) == "a,b\n1,x\n3,\n,")
         // An empty last field that is edited while a row is added at the same place.
         var other = try self.session("a,b\n1,")
@@ -95,11 +95,10 @@ struct EditSessionTests {
         #expect(throws: EditProblem.notANumber("x")) { try json.set(rows[0], column: 0, to: "x") }
         #expect(throws: EditProblem.isNull) { try json.set(rows[0], column: 1, to: "x") }
         #expect(throws: EditProblem.isMissing) { try json.set(rows[1], column: 0, to: "1") }
-        #expect(throws: EditProblem.rowsAreFixed) { try json.deleteRows(rows) }
         #expect(throws: EditProblem.rowsAreFixed) { try json.addRow(after: nil) }
         #expect(!json.isDirty && !json.canUndo)
         #expect(rows.map { row in (0 ..< 2).map { json.current.problemEditing(row, column: $0) } } == [[nil, .isNull], [.isMissing, nil]])
-        #expect(!json.current.canChangeRows)
+        #expect(!json.current.canAddRows)
     }
 
     @Test func aRecordForOtherContentIsRefused() throws {
@@ -119,7 +118,7 @@ struct ChangeListTests {
         var session = try EditSession(open("a,b\n1,x\n2,y\n3,z\n4,w\n", .csv))
         try session.set(RowID(original: 2), column: 1, to: "Z")
         try session.set(RowID(original: 0), column: 0, to: "9")
-        try session.deleteRows([RowID(original: 1)])
+        session.deleteRows([RowID(original: 1)])
         let row = try session.addRow(after: RowID(original: 0))
         try session.set(row, column: 1, to: "new")
         try session.set(RowID(original: 1), column: 0, to: "in a deleted row")
@@ -136,7 +135,7 @@ struct ChangeListTests {
         var session = try EditSession(open("a,b\n1,x\n2,y\n", .csv))
         let row = try session.addRow(after: nil)
         try session.set(RowID(original: 0), column: 0, to: "9")
-        try session.deleteRows([RowID(original: 1)])
+        session.deleteRows([RowID(original: 1)])
         session.markSaved(session.snapshot)
         #expect(ChangeList(from: session.saved, to: session.current).count == 0)
         session.undo()
@@ -154,7 +153,7 @@ struct ChangeListTests {
         let file = try open(#"{"n": 1, "rows": [{"a": 1}, {"b": {"c": 2}, "a": 3}], "z": 4}"#, .json)
         for row in 0 ..< 2 { for column in 0 ..< 2 {
             guard let id = file.value(row: row, column: column) else { continue }
-            #expect(file.row(of: id) == row && file.columnName(of: id) == ["a", "b"][column])
+            #expect(file.row(of: id) == RowID(original: row) && file.columnName(of: id) == ["a", "b"][column])
         } }
         let outside = file.allValues.filter { file.row(of: $0) == nil }.map(file.string)
         #expect(outside.contains("1") && outside.contains("4") && outside.count == 4)
@@ -227,7 +226,7 @@ struct RandomSessionTests {
             case 5:
                 guard !model.rows.isEmpty else { continue }
                 let gone = Set((0 ..< Int.random(in: 1 ... 3, using: &random)).map { _ in pick(model.rows).id })
-                try session.deleteRows(Array(gone))
+                session.deleteRows(Array(gone))
                 model.rows.removeAll { gone.contains($0.id) }
             default:
                 guard !model.rows.isEmpty else { continue }

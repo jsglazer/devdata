@@ -14,21 +14,26 @@ struct JSONTable: Sendable {
         let occurrence: Int
     }
 
+    /// The name of the list in the outermost object. Nil if the list is the whole file.
+    let name: String?
+    let list: Int
     let rows: [UInt32]
     let columns: [Column]
 
-    /// The outermost list, or else the first list of objects directly inside the outermost object. Nil if there is none.
-    static func find(in index: JSONIndex, text: SourceText, memory: MemoryGuard) throws -> JSONTable? {
-        let candidates = index.kind(0, in: text) == .object ? Array(index.children(0)) : [0]
-        let list = candidates.first { node in
+    /// The outermost list, or else every list of objects directly inside the outermost object. The grid shows the first one.
+    static func all(in index: JSONIndex, text: SourceText, memory: MemoryGuard) throws -> [JSONTable] {
+        let isInObject = index.kind(0, in: text) == .object
+        let candidates = isInObject ? Array(index.children(0)) : [0]
+        let lists = candidates.filter { node in
             guard index.kind(node, in: text) == .array, index.nodes[node].next > UInt32(node + 1) else { return false }
             return index.children(node).allSatisfy { index.kind($0, in: text) == .object }
         }
-        guard let list else { return nil }
-        return try JSONTable(list: list, index: index, text: text, memory: memory)
+        return try lists.map { try JSONTable(list: $0, name: isInObject ? index.key($0, in: text) : nil, index: index, text: text, memory: memory) }
     }
 
-    private init(list: Int, index: JSONIndex, text: SourceText, memory: MemoryGuard) throws {
+    private init(list: Int, name: String?, index: JSONIndex, text: SourceText, memory: MemoryGuard) throws {
+        self.name = name
+        self.list = list
         let count = index.children(list).reduce(0) { count, _ in count + 1 }
         try memory.require(count * MemoryLayout<UInt32>.size)
         var rows: [UInt32] = []
@@ -66,9 +71,7 @@ struct JSONTable: Sendable {
         let wanted = columns[column]
         var occurrence = 0
         for value in index.children(Int(rows[row])) {
-            let key = index.nodes[value].key
-            guard index.isSameSpelling(key, wanted.sample, in: text) || index.key(value, in: text).map(ExactText.init) == ExactText(wanted.name)
-            else { continue }
+            guard index.isSameName(index.nodes[value].key, wanted.sample, in: text) else { continue }
             if occurrence == wanted.occurrence { return value }
             occurrence += 1
         }

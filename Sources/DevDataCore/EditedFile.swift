@@ -7,6 +7,8 @@ public enum EditProblem: Error, Equatable, Sendable {
     case isContainer
     case isMissing
     case rowsAreFixed
+    /// A result of SQL that no file can hold, such as an infinite number.
+    case notStorable(String)
 
     public var message: String {
         switch self {
@@ -16,7 +18,8 @@ public enum EditProblem: Error, Equatable, Sendable {
         case .isNull: "This value is null. Giving it another type is not possible here."
         case .isContainer: "This value holds other values. Change those instead."
         case .isMissing: "This row has no value with this name. Adding one is not possible here."
-        case .rowsAreFixed: "Rows can be added and deleted in CSV files only."
+        case .rowsAreFixed: "Rows can be added in CSV files only."
+        case let .notStorable(reason): reason
         }
     }
 }
@@ -24,9 +27,11 @@ public enum EditProblem: Error, Equatable, Sendable {
 /// One row, whatever its place in the table is now. Rows of the opened file count from 0, added rows from -1 downwards.
 public struct RowID: Hashable, Sendable {
     let number: Int
+    /// The table it is in. The grid shows table 0.
+    let table: Int
 
-    init(original row: Int) { number = row }
-    init(added index: Int) { number = -1 - index }
+    init(original row: Int, table: Int = 0) { number = row; self.table = table }
+    init(added index: Int) { number = -1 - index; table = 0 }
 
     var original: Int? { number >= 0 ? number : nil }
     var added: Int? { number < 0 ? -1 - number : nil }
@@ -36,10 +41,8 @@ public struct RowID: Hashable, Sendable {
 /// An opened file and everything that was changed in it since. The opened file itself never changes.
 public struct EditedFile: Sendable {
     public struct Edit: Sendable {
-        public let old: String
         public let new: String
-        /// What replaces the value's bytes in the file.
-        let bytes: [UInt8]
+        let type: ValueType
     }
 
     struct AddedRow: Sendable, Codable, Equatable {
@@ -84,22 +87,39 @@ public struct EditedFile: Sendable {
     public func row(at position: Int) -> RowID { order?[position] ?? RowID(original: position) }
     public func isPresent(_ row: RowID) -> Bool { !deleted.contains(row) && (row.added.map { $0 < added.count } ?? true) }
 
-    /// Rows of JSON files need a rule for names and types first, so only CSV files can get or lose rows.
-    public var canChangeRows: Bool { original.kind == .csv }
+    /// A new row of a JSON file needs a rule for its names and types first.
+    public var canAddRows: Bool { original.kind == .csv }
+
+    /// The rows of any table in order. For the table in the grid, `row(at:)` does the same without a new list.
+    package func rows(of table: Int) -> [RowID] {
+        if table == 0 { return order ?? (0 ..< original.rowCount).map { RowID(original: $0) } }
+        return (0 ..< original.rowCount(of: table)).lazy.map { RowID(original: $0, table: table) }.filter { !deleted.contains($0) }
+    }
 
     public func string(_ id: ValueID) -> String { edits[id]?.new ?? original.string(id) }
+    func type(of id: ValueID) -> ValueType { edits[id]?.type ?? original.type(of: id) }
 
     /// A cell's exact text, or nil if a JSON row does not have this name.
     public func text(_ row: RowID, column: Int) -> String? {
         if let index = row.added { return added[index].cells[column] }
-        return original.value(row: row.number, column: column).map(string)
+        if let id = original.value(row, column: column) { return string(id) }
+        // A name that the row did not have and SQL has filled in.
+        return edits.isEmpty ? nil : edits[original.cell(row, column: column)]?.new
+    }
+
+    /// The same for SQL, where a JSON null is no text.
+    package func textOrNull(_ row: RowID, column: Int) -> String? {
+        if row.isAdded { return text(row, column: column) }
+        if edits.isEmpty { return original.value(row, column: column).flatMap { original.type(of: $0) == .null ? nil : original.string($0) } }
+        let id = original.cell(row, column: column), type = type(of: id)
+        return type == .null || type == .missing ? nil : string(id)
     }
 
     /// The start of a cell's text on one line, for the grid.
     public func preview(_ row: RowID, column: Int, limit: Int = 200) -> String? {
         if let index = row.added { return DataFile.preview(added[index].cells[column], limit: limit) }
         guard !edits.isEmpty else { return original.preview(row: row.number, column: column, limit: limit) }
-        guard let id = original.value(row: row.number, column: column) else { return nil }
+        guard let id = original.value(row: row.number, column: column) else { return text(row, column: column).map { DataFile.preview($0, limit: limit) } }
         return edits[id].map { DataFile.preview($0.new, limit: limit) } ?? original.preview(id, limit: limit)
     }
 
@@ -118,26 +138,37 @@ public struct EditedFile: Sendable {
             _ = try original.encoded(new)
             return .addedCell(row, column: column, old: old, new: new)
         }
-        guard let id = original.value(row: row.number, column: column) else { throw .isMissing }
-        return try change(id, to: new)
+        return try change(original.cell(row, column: column), to: new)
     }
 
     private func change(_ id: ValueID, to new: String) throws(EditProblem) -> Change? {
-        guard ExactText(new) != ExactText(string(id)) else { return nil }
-        let old = original.string(id)
-        guard ExactText(new) != ExactText(old) else { return .value(id, old: edits[id], new: nil) }
-        return try .value(id, old: edits[id], new: Edit(old: old, new: new, bytes: original.encoded(original.fileText(id, for: new))))
+        guard !new.isSameText(as: string(id)) else { return nil }
+        let type = type(of: id)
+        if let problem = Self.problemTyping(over: type) { throw problem }
+        if type == .number, !JSONIndex.isNumber(new) { throw .notANumber(new) }
+        if type == .truth, new != "true", new != "false" { throw .notTrueOrFalse(new) }
+        return try change(id, to: new, as: type)
+    }
+
+    /// The change that gives a value this text and type, or nil if it has them already.
+    func change(_ id: ValueID, to new: String, as newType: ValueType) throws(EditProblem) -> Change? {
+        guard type(of: id) != newType || !new.isSameText(as: string(id)) else { return nil }
+        if original.type(of: id) == newType, new.isSameText(as: original.string(id)) { return .value(id, old: edits[id], new: nil) }
+        _ = try original.encoded(new)
+        return .value(id, old: edits[id], new: Edit(new: new, type: newType))
     }
 
     /// Why a cell cannot be changed at all, to say so before anything is typed.
     public func problemEditing(_ row: RowID, column: Int) -> EditProblem? {
-        guard let number = row.original else { return nil }
-        guard let id = original.value(row: number, column: column) else { return .isMissing }
-        guard case let .json(index, _) = original.content else { return nil }
-        return switch index.kind(id.number, in: original.text) {
+        row.isAdded ? nil : Self.problemTyping(over: type(of: original.cell(row, column: column)))
+    }
+
+    private static func problemTyping(over type: ValueType) -> EditProblem? {
+        switch type {
         case .null: .isNull
-        case .object, .array: .isContainer
-        case .string, .number, .bool: nil
+        case .missing: .isMissing
+        case .container: .isContainer
+        case .field, .text, .number, .truth: nil
         }
     }
 
@@ -153,7 +184,7 @@ public struct EditedFile: Sendable {
 
     /// Prepares an empty row after another one, or after the header. It appears when the returned change is applied.
     mutating func prepareRow(after previous: RowID?) throws(EditProblem) -> (row: RowID, change: Change) {
-        guard canChangeRows else { throw .rowsAreFixed }
+        guard canAddRows else { throw .rowsAreFixed }
         let row = RowID(added: added.count)
         let anchor = previous?.added.map { added[$0].after } ?? previous?.number ?? -1
         added.append(AddedRow(after: anchor, cells: Array(repeating: "", count: columnCount)))
@@ -185,12 +216,18 @@ public struct EditedFile: Sendable {
         var deleted: [Int]
         var added: [AddedRow]
         var addedAfter: [Int: [Int]]
+        /// The types of values that are no longer what they are in the file. Changes kept by older versions have none.
+        var types: [Int: ValueType]?
+        /// Deleted rows of the other tables: the row numbers of each.
+        var deletedElsewhere: [Int: [Int]]?
     }
 
     var record: Record {
         Record(
-            values: Dictionary(uniqueKeysWithValues: edits.map { ($0.key.number, $0.value.new) }), deleted: deleted.map(\.number),
+            values: Dictionary(uniqueKeysWithValues: edits.map { ($0.key.number, $0.value.new) }), deleted: deleted.filter { $0.table == 0 }.map(\.number),
             added: added, addedAfter: addedAfter.mapValues { $0.map(\.number) },
+            types: Dictionary(uniqueKeysWithValues: edits.filter { original.type(of: $0.key) != $0.value.type }.map { ($0.key.number, $0.value.type) }),
+            deletedElsewhere: Dictionary(grouping: deleted.filter { $0.table > 0 }, by: \.table).mapValues { $0.map(\.number) },
         )
     }
 
@@ -199,19 +236,42 @@ public struct EditedFile: Sendable {
         self.init(original)
         let rows = -1 ..< original.rowCount
         let listed = record.addedAfter.flatMap { after, numbers in numbers.map { (after: after, number: $0) } }
-        let fits = record.values.keys.allSatisfy { (0 ..< original.valueCount).contains($0) }
+        let elsewhere = record.deletedElsewhere ?? [:]
+        let fits = record.values.keys.allSatisfy { $0 < original.valueCount && ($0 >= 0 || original.missingPlace(ValueID(number: $0)) != nil) }
             && record.deleted.allSatisfy { $0 >= -record.added.count && $0 < original.rowCount }
             && record.added.allSatisfy { rows.contains($0.after) && $0.cells.count == columnCount }
             && Set(listed.map(\.number)) == Set(record.added.indices.map { -1 - $0 }) && listed.count == record.added.count
             && listed.allSatisfy { record.added[-1 - $0.number].after == $0.after }
-            && (canChangeRows || (record.added.isEmpty && record.deleted.isEmpty))
+            && (canAddRows || record.added.isEmpty)
+            && elsewhere
+            .allSatisfy { table, rows in
+                (1 ..< max(1, original.tableCount)).contains(table) && rows.allSatisfy { (0 ..< original.rowCount(of: table)).contains($0) }
+            }
         guard fits else { throw RecordProblem.doesNotFit }
-        for (number, text) in record.values { try set(ValueID(number: number), to: text) }
+        for (number, text) in record.values {
+            let id = ValueID(number: number)
+            guard let type = record.types?[number] else { try set(id, to: text); continue }
+            guard Self.canWrite(text, as: type, over: original.type(of: id)) else { throw RecordProblem.doesNotFit }
+            if let change = try change(id, to: text, as: type) { apply(change) }
+        }
         for text in record.added.flatMap(\.cells) { _ = try original.encoded(text) }
         added = record.added
         addedAfter = record.addedAfter.mapValues { $0.map { RowID(added: -1 - $0) } }
         deleted = Set(record.deleted.map { $0 >= 0 ? RowID(original: $0) : RowID(added: -1 - $0) })
+        for (table, rows) in elsewhere { deleted.formUnion(rows.map { RowID(original: $0, table: table) }) }
         updateOrder()
+    }
+
+    /// Whether a text is a correct value of a type, and a value of the old type can become one.
+    private static func canWrite(_ text: String, as type: ValueType, over old: ValueType) -> Bool {
+        guard old != .field, old != .container else { return false }
+        return switch type {
+        case .text: true
+        case .number: JSONIndex.isNumber(text)
+        case .truth: text == "true" || text == "false"
+        case .null: text == "null"
+        case .field, .missing, .container: false
+        }
     }
 }
 
@@ -227,27 +287,18 @@ extension DataFile {
     }
 
     /// A new value as it is written in the file, with quotes and escapes.
-    fileprivate func fileText(_ id: ValueID, for new: String) throws(EditProblem) -> String {
-        switch content {
-        case let .csv(index):
-            return index.fieldText(for: new, wasQuoted: startsWithQuote(id))
-        case let .json(index, _):
-            switch index.kind(id.number, in: text) {
-            case .string: return JSONIndex.literal(new)
-            case .number:
-                guard JSONIndex.isNumber(new) else { throw .notANumber(new) }
-                return new
-            case .bool:
-                guard new == "true" || new == "false" else { throw .notTrueOrFalse(new) }
-                return new
-            case .null: throw .isNull
-            case .object, .array: throw .isContainer
-            }
-        }
+    func fileText(_ id: ValueID, for edit: EditedFile.Edit) -> String {
+        if case let .csv(index) = content { return index.fieldText(for: edit.new, wasQuoted: startsWithQuote(id)) }
+        return edit.type == .text ? JSONIndex.literal(edit.new) : edit.new
     }
 
     private func startsWithQuote(_ id: ValueID) -> Bool {
         let range = range(of: id)
         return !range.isEmpty && text[range.lowerBound] == ASCII.quote
     }
+}
+
+extension String {
+    /// Compares the exact content, see `ExactText`.
+    func isSameText(as other: String) -> Bool { utf8.elementsEqual(other.utf8) }
 }
