@@ -4,6 +4,8 @@ import Foundation
 struct GridJump: Equatable {
     let id = UUID()
     let row: Int
+    /// Selects the row as well. Used on the Mac after a change.
+    var selects = false
 }
 
 /// Sizes shared by both grids. The font comes from DevStyle.

@@ -1,0 +1,293 @@
+#if os(macOS)
+    import DevDataCore
+    import DevDataFiles
+    import DevStyleKit
+    import SwiftUI
+
+    /// The filter above the table, and the table.
+    struct EditorView: View {
+        @Environment(\.dsTheme) private var theme
+        @Bindable var editor: FileEditor
+        let jump: GridJump?
+        let focusesFilter: Int
+        @FocusState private var isFilterFocused: Bool
+
+        var body: some View {
+            VStack(spacing: 0) {
+                filterBar
+                GridView(editor: editor, revision: editor.revision, theme: theme, jump: jump)
+            }
+            .onChange(of: focusesFilter) { isFilterFocused = true }
+        }
+
+        private var filterBar: some View {
+            HStack(spacing: 8) {
+                TextField("Filter with a regular expression", text: choice(\.pattern, delay: .milliseconds(250)))
+                    .textFieldStyle(.roundedBorder)
+                    .font(theme.monoFont)
+                    .autocorrectionDisabled()
+                    .focused($isFilterFocused)
+                    .onExitCommand { editor.setFilter(.init(column: editor.filter.column, ignoresCase: editor.filter.ignoresCase)) }
+                    .accessibilityIdentifier("filter")
+                Picker("Column", selection: choice(\.column)) {
+                    Text("All Columns").tag(Int?.none)
+                    ForEach(Array(editor.session.current.original.columns.enumerated()), id: \.offset) { Text($1).tag(Int?.some($0)) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Toggle("Match Case", isOn: Binding { !editor.filter.ignoresCase } set: { choice(\.ignoresCase).wrappedValue = !$0 })
+                if editor.isFiltering { ProgressView().controlSize(.small) }
+                if let problem = editor.filterProblem { Text(problem).foregroundStyle(theme.color("error")).lineLimit(1) }
+            }
+            .font(theme.uiFont)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(theme.color("panel"))
+        }
+
+        private func choice<Value>(_ path: WritableKeyPath<FileEditor.FilterChoice, Value>, delay: Duration = .zero) -> Binding<Value> {
+            Binding { editor.filter[keyPath: path] } set: { value in
+                var new = editor.filter
+                new[keyPath: path] = value
+                editor.setFilter(new, delay: delay)
+            }
+        }
+    }
+
+    /// Every difference between the last save and now, as old and new values.
+    struct ReviewView: View {
+        @Environment(\.dsTheme) private var theme
+        @Environment(\.dismiss) private var dismiss
+        let editor: FileEditor
+        @State private var changes: ChangeList?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title).font(theme.uiFont.bold())
+                if let changes { ChangeTable(changes: changes, theme: theme) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                HStack {
+                    Text("Row numbers are those of the file as it was opened.").foregroundStyle(theme.color("muted"))
+                    Spacer()
+                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Save") { dismiss(); Task { await editor.save() } }.keyboardShortcut(.defaultAction).disabled(!editor.session.isDirty)
+                }
+            }
+            .font(theme.uiFont)
+            .padding()
+            .frame(minWidth: 640, minHeight: 400)
+            .task {
+                let saved = editor.session.saved, current = editor.session.current
+                changes = await Task.detached { ChangeList(from: saved, to: current) }.value
+            }
+        }
+
+        private var title: String {
+            guard let changes else { return "Unsaved Changes" }
+            return changes.count == 1 ? "1 Unsaved Change" : "\(changes.count.formatted()) Unsaved Changes"
+        }
+    }
+
+    /// A native table, because there can be as many changes as rows.
+    struct ChangeTable: NSViewRepresentable {
+        let changes: ChangeList
+        let theme: DSTheme
+
+        func makeCoordinator() -> Source { Source(changes: changes, theme: theme) }
+
+        func makeNSView(context: Context) -> NSScrollView {
+            let table = NSTableView()
+            for (title, width) in zip(Source.titles, [70, 130, 210, 210] as [CGFloat]) {
+                let column = NSTableColumn(identifier: .init(title))
+                column.title = title
+                column.width = width
+                table.addTableColumn(column)
+            }
+            table.backgroundColor = theme.platformColor("bg")
+            table.rowHeight = GridMetrics.rowHeight(fontSize: theme.size("ui-size"))
+            table.style = .plain
+            table.dataSource = context.coordinator
+            table.delegate = context.coordinator
+            table.setAccessibilityLabel("Changes")
+            let view = NSScrollView()
+            view.documentView = table
+            view.hasVerticalScroller = true
+            view.hasHorizontalScroller = true
+            return view
+        }
+
+        func updateNSView(_: NSScrollView, context _: Context) {}
+
+        @MainActor
+        final class Source: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+            static let titles = ["Row", "Column", "Old Value", "New Value"]
+            private let changes: ChangeList
+            private let theme: DSTheme
+
+            init(changes: ChangeList, theme: DSTheme) {
+                self.changes = changes
+                self.theme = theme
+            }
+
+            func numberOfRows(in _: NSTableView) -> Int { changes.count }
+
+            func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+                guard let title = column?.identifier.rawValue else { return nil }
+                let id = NSUserInterfaceItemIdentifier("change")
+                let label = table.makeView(withIdentifier: id, owner: nil) as? NSTextField ?? NSTextField(labelWithString: "")
+                label.identifier = id
+                label.lineBreakMode = .byTruncatingTail
+                label.font = theme.platformFont("ui-font", sizeToken: "ui-size")
+                label.textColor = theme.platformColor("fg")
+                let text = Self.text(changes[row], title)
+                label.stringValue = text
+                // The whole value, for texts that are too long for the column.
+                label.toolTip = text
+                return label
+            }
+
+            static func text(_ item: ChangeList.Item, _ title: String) -> String {
+                switch title {
+                case "Row": item.row.map(String.init) ?? "new"
+                case "Column":
+                    switch item.kind {
+                    case .added: "Row added"
+                    case .deleted: "Row deleted"
+                    case .changed: item.column ?? ""
+                    }
+                case "Old Value": item.old ?? ""
+                default: item.new ?? ""
+                }
+            }
+        }
+    }
+
+    /// The kept versions of a file. One of them can take the place of the file.
+    struct RestoreView: View {
+        @Environment(\.dsTheme) private var theme
+        @Environment(\.dismiss) private var dismiss
+        let editor: FileEditor
+        @State private var versions: [BackupFolder.Version] = []
+        @State private var problem: String?
+        @State private var selection: URL?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Restore a Previous Version").font(theme.uiFont.bold())
+                if let problem { Text(problem).foregroundStyle(theme.color("error")) }
+                if versions.isEmpty {
+                    Text("There are no previous versions. DevData keeps one for 30 days each time you save.")
+                        .foregroundStyle(theme.color("muted")).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(versions, selection: $selection) { version in
+                        HStack {
+                            Text("Replaced \(version.date.formatted(date: .abbreviated, time: .standard))")
+                            Spacer()
+                            Text(version.size.formatted(.byteCount(style: .file))).foregroundStyle(theme.color("muted"))
+                        }
+                    }
+                }
+                HStack {
+                    Text(editor.session.isDirty ? "Save or undo your changes first." : "The version that is replaced is kept as well.")
+                        .foregroundStyle(theme.color("muted"))
+                    Spacer()
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Restore", action: restore).keyboardShortcut(.defaultAction).disabled(selection == nil || editor.session.isDirty)
+                }
+            }
+            .font(theme.uiFont)
+            .padding()
+            .frame(minWidth: 520, minHeight: 320)
+            .onAppear { do { versions = try editor.backups.versions() } catch { problem = error.localizedDescription } }
+        }
+
+        private func restore() {
+            guard let version = versions.first(where: { $0.id == selection }) else { return }
+            dismiss()
+            Task { await editor.restore(version) }
+        }
+    }
+
+    /// Shown instead of a file whose changes were not saved the last time.
+    struct UnsavedChangesView: View {
+        let model: ViewerModel
+        let url: URL
+
+        var body: some View {
+            VStack(spacing: 12) {
+                Text("DevData closed before your changes to “\(url.lastPathComponent)” were saved.")
+                Button("Restore My Changes") { model.continueUnsavedChanges(of: url) }.keyboardShortcut(.defaultAction)
+                Button("Discard My Changes", role: .destructive) { model.discardUnsavedChanges(of: url) }
+            }
+            .padding()
+        }
+    }
+
+    /// On the start screen: files whose changes were not saved the last time.
+    struct UnsavedFilesView: View {
+        @Environment(\.dsTheme) private var theme
+        let storage: AppFolders
+        @State private var files: [URL] = []
+
+        var body: some View {
+            VStack(spacing: 6) {
+                if !files.isEmpty {
+                    Text("Changes to these files were not saved. Open a file to get them back.")
+                    ForEach(files, id: \.self) { Text($0.path).foregroundStyle(theme.color("muted")).textSelection(.enabled) }
+                }
+            }
+            .padding()
+            .onAppear {
+                // A file that is open in another window is being edited there. If the folder cannot be read, opening a file says so.
+                files = ((try? storage.filesWithUnsavedChanges()) ?? []).filter { OpenWindows.model(showing: $0) == nil }
+            }
+        }
+    }
+
+    /// The commands for the file in the front window.
+    struct EditorCommands: Commands {
+        var body: some Commands {
+            CommandGroup(replacing: .saveItem) { FileItems() }
+            CommandGroup(replacing: .undoRedo) { UndoItems() }
+            CommandGroup(after: .pasteboard) { TableItems() }
+        }
+    }
+
+    private struct FileItems: View {
+        private var model: ViewerModel? { FrontWindow.shared.model }
+
+        var body: some View {
+            let editor = model?.editor
+            Button("Save") { if let editor { Task { await editor.save() } } }.keyboardShortcut("s").disabled(editor == nil)
+            Button("Review Changes…") { model?.show(.review) }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(editor?.session.isDirty != true)
+            Button("Restore Previous Version…") { model?.show(.restore) }.disabled(editor == nil)
+        }
+    }
+
+    private struct UndoItems: View {
+        var body: some View {
+            Button("Undo") { perform(Selector(("undo:"))) { $0.undo() } }.keyboardShortcut("z")
+            Button("Redo") { perform(Selector(("redo:"))) { $0.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift])
+        }
+
+        /// While text is typed, undo belongs to that text.
+        private func perform(_ action: Selector, _ change: (FileEditor) -> Void) {
+            if NSApp.keyWindow?.firstResponder is NSText {
+                NSApp.sendAction(action, to: nil, from: nil)
+            } else if let editor = FrontWindow.shared.model?.editor { change(editor) }
+        }
+    }
+
+    private struct TableItems: View {
+        private var model: ViewerModel? { FrontWindow.shared.model }
+
+        var body: some View {
+            Divider()
+            Button("Add Row") {
+                model?.editor?.addRow(below: (NSApp.keyWindow?.firstResponder as? GridTable)?.selectedRowIndexes.last)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .option])
+            .disabled(model?.editor?.session.current.canChangeRows != true)
+            Button("Filter…") { model?.focusFilter() }.keyboardShortcut("f").disabled(model?.editor == nil)
+        }
+    }
+#endif

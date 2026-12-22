@@ -8,10 +8,17 @@ enum AppStyle {
 
 @main
 struct DevDataApp: App {
+    #if os(macOS)
+        @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
+
     var body: some Scene {
         WindowGroup {
             ViewerScreen().devStyle(AppStyle.store, requested: nil)
         }
+        #if os(macOS)
+        .commands { EditorCommands() }
+        #endif
         #if os(macOS)
             Settings {
                 Form { DSStyleSettingsSection(store: AppStyle.store, appName: "DevData") }

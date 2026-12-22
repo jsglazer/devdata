@@ -42,7 +42,7 @@ struct ScaleTests {
             memory: SystemMemory.memoryGuard, now: { Date(timeIntervalSince1970: 0) },
         )
         let saveStart = clock.now
-        _ = try saver.save(edited)
+        _ = try saver.save(edited, over: bytes)
         let saveTime = clock.now - saveStart
         let usedSaving = try #require(SystemMemory.used())
 
@@ -52,5 +52,33 @@ struct ScaleTests {
         """)
         #expect(done - start < .seconds(seconds))
         #expect(used.peak < megabytes * 1_000_000)
+    }
+
+    /// No limit was agreed for these. The figures are printed for the build log.
+    @Test(arguments: [(SampleFile.Format.csv, DataFile.Kind.csv), (.json, .json)]) func filteringAndRowChanges(
+        format: SampleFile.Format,
+        kind: DataFile.Kind,
+    ) async throws {
+        var bytes: [UInt8] = []
+        SampleFile(format, rows: 1_000_000).write { bytes += $0 }
+        var session = try EditSession(DataFile(bytes: bytes, options: .init(kind: kind)))
+        let clock = ContinuousClock()
+        for pattern in ["^Doña", "approved$", "no such text"] {
+            var count = 0
+            let time = try await clock.measure { count = try await RowFilter(pattern: pattern).positions(in: session.current).count }
+            print("SCALE filter \(kind.rawValue) \(pattern): \(count) rows in \(time)")
+            #expect((count == 0) == (pattern == "no such text"))
+        }
+        guard kind == .csv else { return }
+        let rows = stride(from: 0, to: 1_000_000, by: 2).map(session.current.row(at:))
+        try print("SCALE deleting every second row: \(clock.measure { try session.deleteRows(rows) })")
+        print("SCALE undo: \(clock.measure { session.undo() })")
+        session.redo()
+        try print("SCALE adding a row: \(clock.measure { _ = try session.addRow(after: session.current.row(at: 400_000)) })")
+        #expect(session.current.rowCount == 500_001)
+        session.markSaved(session.snapshot)
+        var saved: [UInt8] = []
+        try print("SCALE composing and checking: \(clock.measure { saved = try session.savedBytes(memory: .unlimited) })")
+        #expect(saved.count < bytes.count)
     }
 }

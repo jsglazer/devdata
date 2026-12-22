@@ -2,22 +2,31 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.2 is milestone 1 of 6, plus a read-only list of the data in a DevDraw drawing. The app opens and shows files; it does not edit them yet.
+**Status:** in development. Version 1.0.3 is milestone 2 of 6, plus a read-only list of the data in a DevDraw drawing. The Mac app edits and saves; the iPhone and iPad app shows files only.
 
 ## What works now
 
 - **Open** CSV (comma or semicolon), JSON and JSONC files, in UTF-8, UTF-16, Windows-1252 or Latin-1. If the encoding is unclear, DevData asks. A malformed file is refused with the line number, never repaired.
 - **Scroll** tables of up to 1 million rows. **Test Files** in the toolbar makes one to try.
 - **DevDraw drawings**: open a `.devdraw` file to list its linked data files and their queries. **Copy as DevDraw Query** copies a query, ready to paste into another drawing. The drawing is never changed.
-- **Exact saving**, finished and tested in the core, but not yet reachable from the app.
+
+On the Mac also:
+
+- **Edit a value**: double-click it, or press Return on a selected row. Return and Tab accept, Option-Return makes a line break, Escape cancels. Nothing typed is "corrected". In JSON a number stays a number and text stays text.
+- **Add and delete rows** in CSV files, with the context menu, Option-Command-N or the Delete key.
+- **Undo and redo** every change, also after saving.
+- **Filter** the rows with a regular expression, in all columns or one. Each cell is searched on its own, so `^` and `$` are its start and end.
+- **Review Changes** lists every unsaved change as old and new value. **Save** is the only thing that writes to your file.
+- **Restore Previous Version** brings back any version of the last 30 days.
+- **After a crash** DevData offers the unsaved changes when you open the file again.
 
 ## Planned
 
-Editing with undo and a regex filter on the Mac, SQL with a preview of changes, a JSON tree, saved queries in iCloud, editing the queries of a drawing, copying simple SQL as a DevDraw query, and one-cell edits on iPhone and iPad.
+SQL with a preview of changes, a JSON tree, adding and deleting JSON rows, saved queries in iCloud, editing the queries of a drawing, copying simple SQL as a DevDraw query, and one-cell edits on iPhone and iPad.
 
 ## How saving works
 
-1. The new content is the original bytes with only the edited values replaced. It is read again and checked.
+1. The new content is the original bytes with only the edited values and rows replaced. A new row gets the line ending of the row before it. It is read again and checked.
 2. If the file on disk is no longer the one that was opened, nothing is written and you choose which version to keep. The other one is kept as a copy.
 3. The previous version is backed up for 30 days. Without a backup there is no save.
 4. The new file is written completely beside the old one, read back, and only then put in its place.
@@ -26,6 +35,7 @@ Editing with undo and a regex filter on the Mac, SQL with a preview of changes, 
 
 - A `.json` file with comments or trailing commas is refused; rename it to `.jsonc`.
 - JSON is shown as a table only if it is a list of objects, or has one directly inside its outer object.
+- Column names cannot be changed, and a JSON value that is `null` or missing cannot be filled in yet.
 - macOS 15, iOS 18 or later.
 
 ## Build

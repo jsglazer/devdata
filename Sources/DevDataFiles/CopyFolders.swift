@@ -34,6 +34,27 @@ public struct BackupFolder: BackupStore {
         }
     }
 
+    public struct Version: Sendable, Identifiable, Equatable {
+        public let id: URL
+        public let date: Date
+        public let size: Int
+    }
+
+    /// The kept versions, newest first.
+    public func versions() throws -> [Version] {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey]).compactMap { url in
+            guard let date = StampedName.date(url.lastPathComponent) else { return nil }
+            return try Version(id: url, date: date, size: url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+        }
+        .sorted { ($0.date, $0.id.lastPathComponent) > ($1.date, $1.id.lastPathComponent) }
+    }
+
+    public func contents(of version: Version) throws -> [UInt8] {
+        guard let bytes = try RawFile.read(version.id, memory: SystemMemory.memoryGuard) else { throw CocoaError(.fileReadNoSuchFile) }
+        return bytes
+    }
+
     /// Removes only files whose names this type made.
     public func removeBackups(before date: Date) throws {
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {

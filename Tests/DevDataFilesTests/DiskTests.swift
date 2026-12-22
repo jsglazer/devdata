@@ -38,7 +38,7 @@ final class DiskTests {
 
     @Test func savesInPlaceAndLeavesNothingBehind() throws {
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path)
-        #expect(try saver().save(edited()).warning == nil)
+        #expect(try saver().save(edited(), over: old).warning == nil)
         #expect(try bytes(file) == new)
         #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o640)
         #expect(try names(folder) == ["Backups", "data.csv"])
@@ -47,22 +47,22 @@ final class DiskTests {
     }
 
     @Test func backupsLastThirtyDaysAndOthersFilesStay() throws {
-        _ = try saver().save(edited())
+        _ = try saver().save(edited(), over: old)
         try Data(old).write(to: file)
-        _ = try saver().save(edited())
+        _ = try saver().save(edited(), over: old)
         try Data(old).write(to: backups.appending(path: "notes.txt"))
         #expect(try names(backups) == ["20270115T080000Z 2 data.csv", "20270115T080000Z data.csv", "notes.txt"])
         try Data(old).write(to: file)
-        _ = try saver(at: now.addingTimeInterval(31 * 24 * 60 * 60)).save(edited())
+        _ = try saver(at: now.addingTimeInterval(31 * 24 * 60 * 60)).save(edited(), over: old)
         #expect(try names(backups) == ["20270215T080000Z data.csv", "notes.txt"])
     }
 
     @Test func aChangedFileIsKept() throws {
         let edited = try edited()
         try Data(theirs).write(to: file)
-        #expect(throws: SaveProblem.self) { try self.saver().save(edited) }
+        #expect(throws: SaveProblem.self) { try self.saver().save(edited, over: self.old) }
         #expect(try bytes(file) == theirs)
-        _ = try saver().saveKeepingDiskVersionAsCopy(edited)
+        _ = try saver().saveKeepingDiskVersionAsCopy(edited, over: old)
         #expect(try bytes(file) == new)
         #expect(try bytes(folder.appending(path: "data (conflict 20270115T080000Z).csv")) == theirs)
     }
@@ -71,30 +71,30 @@ final class DiskTests {
         let edited = try edited()
         try FileManager.default.removeItem(at: file)
         #expect(try DiskFile(file).contents() == nil)
-        #expect(throws: SaveProblem.self) { try self.saver().save(edited) }
+        #expect(throws: SaveProblem.self) { try self.saver().save(edited, over: self.old) }
         #expect(!FileManager.default.fileExists(atPath: file.path))
-        _ = try saver().saveKeepingDiskVersionAsCopy(edited)
+        _ = try saver().saveKeepingDiskVersionAsCopy(edited, over: old)
         #expect(try bytes(file) == new)
     }
 
     @Test func aLockedFileIsRefused() throws {
         let edited = try edited()
         try FileManager.default.setAttributes([.posixPermissions: 0o440], ofItemAtPath: file.path)
-        #expect(throws: SaveProblem.self) { try self.saver().save(edited) }
+        #expect(throws: SaveProblem.self) { try self.saver().save(edited, over: self.old) }
         #expect(try bytes(file) == old)
         #expect(try names(folder) == ["Backups", "data.csv"])
     }
 
     @Test func withoutABackupNothingIsSaved() throws {
         try Data().write(to: backups) // a file where the folder should be
-        #expect(throws: SaveProblem.self) { try self.saver().save(self.edited()) }
+        #expect(throws: SaveProblem.self) { try self.saver().save(self.edited(), over: self.old) }
         #expect(try bytes(file) == old)
     }
 
     @Test func aLinkStaysALink() throws {
         let link = folder.appending(path: "link.csv")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
-        _ = try saver(link).save(edited())
+        _ = try saver(link).save(edited(), over: old)
         #expect(try bytes(file) == new)
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == file.path)
     }
@@ -110,5 +110,64 @@ final class DiskTests {
 
     @Test func refusesBeforeReadingWhenMemoryIsShort() {
         #expect(throws: OpenProblem.self) { try DiskFile(self.file).contents(memory: MemoryGuard { 1000 }) }
+    }
+
+    @Test func backupsAreListedNewestFirst() throws {
+        let folder = BackupFolder(backups)
+        #expect(try folder.versions().isEmpty)
+        try folder.add(old, of: "data.csv", at: now)
+        try folder.add(new, of: "data.csv", at: now.addingTimeInterval(60))
+        try Data(old).write(to: backups.appending(path: "notes.txt"))
+        let versions = try folder.versions()
+        #expect(versions.map(\.date) == [now.addingTimeInterval(60), now] && versions.map(\.size) == [12, 12])
+        #expect(try versions.map(folder.contents) == [new, old])
+    }
+
+    @Test func storageKeepsFilesWithTheSameNameApart() throws {
+        let storage = AppFolders(folder.appending(path: "App")), other = folder.appending(path: "other/data.csv")
+        try storage.backups(of: file).add(old, of: "data.csv", at: now)
+        #expect(try storage.backups(of: file).versions().count == 1)
+        #expect(try storage.backups(of: other).versions().isEmpty)
+        try storage.removeBackups(before: now.addingTimeInterval(1))
+        #expect(try storage.backups(of: file).versions().isEmpty)
+    }
+
+    @Test func unsavedChangesSurvive() throws {
+        let storage = AppFolders(folder.appending(path: "App")), recovery = storage.recovery(of: file)
+        var session = try EditSession(DataFile(bytes: old, options: .init(kind: .csv)))
+        try session.set(session.current.row(at: 0), column: 0, to: "\0e\u{301}\r\n😀")
+        session.markSaved(session.snapshot)
+        let row = try session.addRow(after: session.current.row(at: 0))
+        try session.set(row, column: 1, to: "new")
+        #expect(!recovery.exists)
+        try recovery.begin(old)
+        #expect(!recovery.exists, "Without changes there is nothing to offer")
+        try recovery.keep(session, digest: RecoveryFolder.digest(old))
+        #expect(try storage.filesWithUnsavedChanges() == [file])
+
+        let again = try recovery.session(memory: .unlimited)
+        #expect(again.isDirty && !again.canUndo)
+        #expect(try again.savedBytes(memory: .unlimited) == session.savedBytes(memory: .unlimited))
+        for (a, b) in [(again.current, session.current), (again.saved, session.saved)] {
+            #expect(a.rowCount == b.rowCount)
+            for position in 0 ..< a.rowCount { for column in 0 ..< 2 {
+                #expect(a.text(a.row(at: position), column: column).map { Array($0.utf8) } == b.text(b.row(at: position), column: column)
+                    .map { Array($0.utf8) })
+            } }
+        }
+        try recovery.remove()
+        try recovery.remove()
+        #expect(try !recovery.exists && storage.filesWithUnsavedChanges().isEmpty)
+    }
+
+    @Test func damagedUnsavedChangesAreRefused() throws {
+        let root = folder.appending(path: "App"), recovery = AppFolders(root).recovery(of: file)
+        var session = try EditSession(DataFile(bytes: old, options: .init(kind: .csv)))
+        try session.set(session.current.row(at: 0), column: 0, to: "Q")
+        try recovery.begin(old)
+        try recovery.keep(session, digest: RecoveryFolder.digest(old))
+        let kept = try #require(FileManager.default.contentsOfDirectory(at: root.appending(path: "Unsaved Changes"), includingPropertiesForKeys: nil).first)
+        try Data(old.dropLast()).write(to: kept.appending(path: "base"))
+        #expect(throws: (any Error).self) { try recovery.session(memory: .unlimited) }
     }
 }

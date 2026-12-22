@@ -20,7 +20,7 @@ struct ViewerScreen: View {
         NavigationStack {
             VStack(spacing: 0) {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                StatusBar(state: model.state)
+                StatusBar(model: model)
             }
             .background(theme.color("bg"))
             .foregroundStyle(theme.color("fg"))
@@ -30,14 +30,42 @@ struct ViewerScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
             #endif
         }
-        .fileImporter(isPresented: $picks, allowedContentTypes: Self.types) { result in
-            // A failure here means that the user closed the panel or the system has already said why.
-            if case let .success(url) = result { model.open(url) }
+        #if os(macOS)
+        .background(WindowLink(model: model, isEdited: model.editor?.session.isDirty == true))
+        .sheet(item: $model.sheet) { sheet in
+            if let editor = model.editor {
+                Group {
+                    switch sheet {
+                    case .review: ReviewView(editor: editor)
+                    case .restore: RestoreView(editor: editor)
+                    }
+                }
+                .devStyle(AppStyle.store, requested: nil)
+            }
         }
+        .alert("DevData", isPresented: Binding { model.editor?.message != nil } set: { if !$0 { model.editor?.closeMessage() } }) {
+            Button("OK") {}
+            if let copy = model.editor?.copy { Button("Show Copy in Finder") { NSWorkspace.shared.activateFileViewerSelecting([copy]) } }
+        } message: { Text(model.editor?.message ?? "") }
+        #endif
+            .fileImporter(isPresented: $picks, allowedContentTypes: Self.types) { result in
+                // A failure here means that the user closed the panel or the system has already said why.
+                if case let .success(url) = result { model.open(url) }
+            }
         #if os(iOS)
-        .sheet(isPresented: $showsSettings) {
-            Form { DSStyleSettingsSection(store: AppStyle.store, appName: "DevData") }.devStyle(AppStyle.store, requested: nil)
-        }
+            .sheet(isPresented: $showsSettings) {
+                Form { DSStyleSettingsSection(store: AppStyle.store, appName: "DevData") }.devStyle(AppStyle.store, requested: nil)
+            }
+        #endif
+    }
+
+    /// The number of rows on screen, if there is a table.
+    private var rowCount: Int? {
+        guard case let .shown(opened) = model.state else { return nil }
+        #if os(macOS)
+            return model.editor?.shownCount
+        #else
+            return opened.file.rowCount
         #endif
     }
 
@@ -52,14 +80,23 @@ struct ViewerScreen: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .empty:
-            Text("Open a CSV, JSON or JSONC file, or a DevDraw drawing.").foregroundStyle(theme.color("muted"))
+            VStack {
+                Text("Open a CSV, JSON or JSONC file, or a DevDraw drawing.").foregroundStyle(theme.color("muted"))
+                #if os(macOS)
+                    UnsavedFilesView(storage: model.surroundings.storage)
+                #endif
+            }
         case let .loading(message):
             VStack(spacing: 12) {
                 ProgressView(message)
                 Button("Cancel") { model.cancel() }
             }
         case let .shown(opened) where opened.file.hasTable:
-            GridView(file: opened.file, theme: theme, jump: jump)
+            #if os(macOS)
+                if let editor = model.editor { EditorView(editor: editor, jump: jump, focusesFilter: model.filterRequests) }
+            #else
+                GridView(file: opened.file, theme: theme, jump: jump)
+            #endif
         case .shown:
             Text("This JSON file has no list of objects to show as a table.").foregroundStyle(theme.color("muted"))
         case let .drawing(_, drawing):
@@ -70,6 +107,9 @@ struct ViewerScreen: View {
                 ForEach(candidates, id: \.self) { encoding in Button(encoding.rawValue) { model.open(url, encoding: encoding) } }
             }
             .padding()
+        #if os(macOS)
+            case let .unsavedChanges(url): UnsavedChangesView(model: model, url: url)
+        #endif
         case let .failed(message):
             Text(message).foregroundStyle(theme.color("error")).textSelection(.enabled).padding()
         }
@@ -77,11 +117,11 @@ struct ViewerScreen: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if case let .shown(opened) = model.state, opened.file.rowCount > 0 {
+            if let rowCount, rowCount > 0 {
                 Button("First Row", systemImage: "arrow.up.to.line") { jump = GridJump(row: 0) }.help("First Row")
-                Button("Last Row", systemImage: "arrow.down.to.line") { jump = GridJump(row: opened.file.rowCount - 1) }.help("Last Row")
+                Button("Last Row", systemImage: "arrow.down.to.line") { jump = GridJump(row: rowCount - 1) }.help("Last Row")
             }
-            // For the scrolling test of milestone 1.
+            // Large files for trying things out.
             Menu("Test Files", systemImage: "testtube.2") {
                 Button("1 Million Rows, CSV") { model.openSample(.csv) }
                 Button("1 Million Rows, JSON") { model.openSample(.json) }
@@ -98,7 +138,7 @@ struct ViewerScreen: View {
 /// What is open on the left, and always the version of the app on the right.
 private struct StatusBar: View {
     @Environment(\.dsTheme) private var theme
-    let state: ViewerModel.State
+    let model: ViewerModel
 
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
@@ -120,8 +160,8 @@ private struct StatusBar: View {
     }
 
     private var text: String {
-        switch state {
-        case let .shown(opened) where opened.file.hasTable: Self.text(opened)
+        switch model.state {
+        case let .shown(opened) where opened.file.hasTable: text(opened)
         case let .drawing(_, drawing): Self.text(drawing)
         default: ""
         }
@@ -133,9 +173,18 @@ private struct StatusBar: View {
     }
 
     /// Size, encoding, and how long opening took.
-    private static func text(_ opened: ViewerModel.Opened) -> String {
+    private func text(_ opened: ViewerModel.Opened) -> String {
         let file = opened.file
-        var parts = ["\(file.rowCount.formatted()) rows × \(file.columns.count) columns", file.encoding.rawValue]
+        var rows = file.rowCount.formatted()
+        var parts: [String] = []
+        #if os(macOS)
+            if let editor = model.editor {
+                rows = editor.session.current.rowCount.formatted()
+                if editor.isFiltered { rows = "\(editor.shownCount.formatted()) of \(rows)" }
+                if editor.isSaving { parts.append("Saving…") } else if editor.session.isDirty { parts.append("Edited") }
+            }
+        #endif
+        parts += ["\(rows) rows × \(file.columnCount) columns", file.encoding.rawValue]
         parts.append("\(file.bytes.count.formatted(.byteCount(style: .file))) opened in \(opened.seconds.formatted(.number.precision(.fractionLength(2)))) s")
         if let memory = opened.memory {
             parts.append("memory \(memory.now.formatted(.byteCount(style: .memory))), peak \(memory.peak.formatted(.byteCount(style: .memory)))")

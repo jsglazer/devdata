@@ -90,6 +90,43 @@ public struct DataFile: Sendable {
         }
     }
 
+    public var columnCount: Int {
+        switch content {
+        case let .csv(index): index.columnCount
+        case let .json(_, table): table?.columns.count ?? 0
+        }
+    }
+
+    /// The row of a value in a CSV file, where -1 is the header. Nil in JSON.
+    func csvRow(of id: ValueID) -> Int? {
+        if case let .csv(index) = content { id.number / index.columnCount - 1 } else { nil }
+    }
+
+    /// The row a value is in, or nil if it is in none.
+    func row(of id: ValueID) -> Int? {
+        switch content {
+        case let .csv(index):
+            let row = id.number / index.columnCount - 1
+            return row >= 0 ? row : nil
+        case let .json(index, table):
+            guard let rows = table?.rows else { return nil }
+            // The last row that starts at or before the value.
+            var low = 0, high = rows.count
+            while low < high {
+                let middle = (low + high) / 2
+                if Int(rows[middle]) <= id.number { low = middle + 1 } else { high = middle }
+            }
+            guard low > 0, id.number < Int(index.nodes[Int(rows[low - 1])].next) else { return nil }
+            return low - 1
+        }
+    }
+
+    func columnName(of id: ValueID) -> String? {
+        if case let .csv(index) = content { return csvText(index, record: 0, column: id.number % index.columnCount) }
+        guard let row = row(of: id) else { return nil }
+        return (0 ..< columnCount).first { value(row: row, column: $0) == id }.map { columns[$0] }
+    }
+
     /// The value in a cell, or nil if a JSON row does not have this name.
     public func value(row: Int, column: Int) -> ValueID? {
         switch content {
@@ -100,11 +137,19 @@ public struct DataFile: Sendable {
 
     /// The start of a cell's text on one line, for the grid. Reads only as much of the file as is shown.
     public func preview(row: Int, column: Int, limit: Int = 200) -> String? {
-        guard let id = value(row: row, column: column) else { return nil }
+        value(row: row, column: column).map { preview($0, limit: limit) }
+    }
+
+    func preview(_ id: ValueID, limit: Int) -> String {
         let range = range(of: id)
         guard range.count > limit else { return Self.oneLine(string(id)) }
         let isQuoted = text[range.lowerBound] == ASCII.quote
         return Self.oneLine(text.prefix(range.lowerBound + (isQuoted ? 1 : 0) ..< range.upperBound, limit: limit) + "…")
+    }
+
+    /// The same for a text that is not in the file.
+    static func preview(_ text: String, limit: Int) -> String {
+        text.utf8.count > limit ? oneLine(String(text.unicodeScalars.prefix(limit)) + "…") : oneLine(text)
     }
 
     private static func oneLine(_ text: String) -> String {

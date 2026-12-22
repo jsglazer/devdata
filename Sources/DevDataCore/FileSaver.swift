@@ -59,7 +59,10 @@ public enum SaveProblem: Error {
 }
 
 public struct SavedFile: Sendable {
-    public let file: DataFile
+    /// What the disk holds now.
+    public let bytes: [UInt8]
+    /// Where the other version is, after a conflict.
+    public var copy: String?
     /// Something that did not affect the file itself, for example that old backups could not be removed.
     public let warning: String?
 }
@@ -84,19 +87,29 @@ public struct FileSaver: Sendable {
         self.now = now
     }
 
-    /// Saves the edits if the file is still what was opened. Without edits nothing is written.
-    public func save(_ edited: EditedFile) throws -> SavedFile {
-        guard !edited.edits.isEmpty else { return SavedFile(file: edited.original, warning: nil) }
-        return try write(edited.composed(memory: memory), over: edited.original.bytes)
+    /// Saves the changes if the file on disk is still what is expected. If the content would be the same, nothing is written.
+    /// - Parameter expected: what the disk held after the last save, or when the file was opened.
+    public func save(_ edited: EditedFile, over expected: [UInt8]) throws -> SavedFile {
+        let new = try edited.composed(memory: memory).bytes
+        guard new != expected else { return SavedFile(bytes: expected, warning: nil) }
+        return try write(new, over: expected, previous: expected)
     }
 
     /// After a conflict: keeps the disk's version as a copy, then saves the user's version over it.
-    public func saveKeepingDiskVersionAsCopy(_ edited: EditedFile) throws -> SavedFile {
-        let new = try edited.composed(memory: memory)
-        guard let found = try attempt(SaveProblem.notWritten, { try file.contents() })
-        else { return try write(new, over: nil, previous: edited.original.bytes) }
-        _ = try attempt(SaveProblem.noConflictCopy) { try copies.add(found, of: file.name, at: now()) }
-        return try write(new, over: found)
+    /// - Parameter expected: what the disk held before the other program changed it. It is backed up if the file is gone.
+    public func saveKeepingDiskVersionAsCopy(_ edited: EditedFile, over expected: [UInt8]) throws -> SavedFile {
+        let new = try edited.composed(memory: memory).bytes
+        guard let found = try attempt(SaveProblem.notWritten, { try file.contents() }) else { return try write(new, over: nil, previous: expected) }
+        let copy = try attempt(SaveProblem.noConflictCopy) { try copies.add(found, of: file.name, at: now()) }
+        var saved = try write(new, over: found, previous: found)
+        saved.copy = copy
+        return saved
+    }
+
+    /// Puts an earlier version back, exactly as it was. The version it replaces is backed up like before every save.
+    public func restore(_ earlier: [UInt8], over expected: [UInt8]) throws -> SavedFile {
+        guard earlier != expected else { return SavedFile(bytes: expected, warning: nil) }
+        return try write(earlier, over: expected, previous: expected)
     }
 
     /// After a conflict: keeps the user's version as a copy and leaves the disk's version alone. Returns where the copy is.
@@ -105,21 +118,19 @@ public struct FileSaver: Sendable {
         return try attempt(SaveProblem.noConflictCopy) { try copies.add(new.bytes, of: file.name, at: now()) }
     }
 
-    private func write(_ new: DataFile, over expected: [UInt8]) throws -> SavedFile { try write(new, over: expected, previous: expected) }
-
     /// - Parameter expected: what must still be on disk, or nil if no file may be there.
-    private func write(_ new: DataFile, over expected: [UInt8]?, previous: [UInt8]) throws -> SavedFile {
+    private func write(_ new: [UInt8], over expected: [UInt8]?, previous: [UInt8]) throws -> SavedFile {
         try checkDisk(expected)
         try attempt(SaveProblem.noBackup) { try backups.add(previous, of: file.name, at: now()) }
-        let staged = try attempt(SaveProblem.notWritten) { try file.stage(new.bytes) }
+        let staged = try attempt(SaveProblem.notWritten) { try file.stage(new) }
         defer { staged.discard() }
-        guard try attempt(SaveProblem.notWritten, { try staged.holds(new.bytes) }) else { throw SaveProblem.checkFailed }
+        guard try attempt(SaveProblem.notWritten, { try staged.holds(new) }) else { throw SaveProblem.checkFailed }
         try attempt(SaveProblem.notWritten) { try staged.replaceOriginal { try checkDisk(expected) } }
         do {
             try backups.removeBackups(before: now().addingTimeInterval(-Self.backupLifetime))
-            return SavedFile(file: new, warning: nil)
+            return SavedFile(bytes: new, warning: nil)
         } catch {
-            return SavedFile(file: new, warning: "The file was saved, but old backups could not be removed. \(error.localizedDescription)")
+            return SavedFile(bytes: new, warning: "The file was saved, but old backups could not be removed. \(error.localizedDescription)")
         }
     }
 

@@ -26,9 +26,10 @@ struct GridTests {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = controller.scrollView
-            controller.show(file, theme: theme, jump: nil)
+            let editor = FileEditor(testing: file)
+            controller.show(editor, theme: theme, jump: nil)
             for stop in stops {
-                controller.show(file, theme: theme, jump: GridJump(row: stop))
+                controller.show(editor, theme: theme, jump: GridJump(row: stop))
                 window.contentView?.layoutSubtreeIfNeeded()
                 let visible = controller.table.rows(in: controller.table.visibleRect)
                 #expect(visible.contains(stop))
@@ -81,8 +82,8 @@ struct GridTests {
         let small = try DataFile(bytes: Array("x,y,z\n1,2,3\n".utf8), options: .init(kind: .csv))
         #if os(macOS)
             let controller = GridController()
-            try controller.show(Self.file.get(), theme: theme, jump: nil)
-            controller.show(small, theme: theme, jump: nil)
+            try controller.show(FileEditor(testing: Self.file.get()), theme: theme, jump: nil)
+            controller.show(FileEditor(testing: small), theme: theme, jump: nil)
             #expect(controller.table.tableColumns.map(\.title) == ["#", "x", "y", "z"])
             #expect(controller.table.numberOfRows == 1)
         #else
