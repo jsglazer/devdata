@@ -189,6 +189,8 @@ enum FileTableModule {
         for index in 0 ..< Int(info.pointee.nConstraint) {
             guard let constraint = info.pointee.aConstraint?[index], constraint.usable != 0, constraint.iColumn >= 0,
                   Int32(constraint.op) == SQLITE_INDEX_CONSTRAINT_EQ else { continue }
+            // For `IN` SQLite would ask for one value after the other, and the rows would come in that order instead of the order of the file.
+            guard sqlite3_vtab_in(info, Int32(index), -1) == 0 else { continue }
             // With another rule, such as NOCASE, more rows can match.
             guard let rule = sqlite3_vtab_collation(info, Int32(index)), String(cString: rule) == PreparedSQL.ruleName else { continue }
             info.pointee.aConstraintUsage?[index].argvIndex = 1

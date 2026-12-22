@@ -2,10 +2,19 @@ import DevDataDrawings
 import DevStyleKit
 import SwiftUI
 
+/// What can be done with a drawing apart from looking at it. Only the Mac app has this.
+struct DrawingActions {
+    let openFile: (DrawingData.LinkedFile) -> Void
+    /// Without a query it makes a new one.
+    let edit: (DrawingData.LinkedFile, DrawingData.Query?) -> Void
+    let remove: (DrawingData.LinkedFile, DrawingData.Query) -> Void
+}
+
 /// Lists the linked files of a drawing and their queries, each with a button that copies the query for use in DevDraw.
 struct DrawingDataView: View {
     @Environment(\.dsTheme) private var theme
     let drawing: DrawingData
+    var actions: DrawingActions?
 
     var body: some View {
         if drawing.files.isEmpty {
@@ -14,11 +23,24 @@ struct DrawingDataView: View {
             List(drawing.files) { file in
                 Section {
                     if file.queries.isEmpty { Text("No queries").foregroundStyle(theme.color("muted")) }
-                    ForEach(file.queries) { QueryRow(query: $0) }
+                    ForEach(file.queries) { query in
+                        QueryRow(
+                            query: query,
+                            edit: actions.map { actions in { actions.edit(file, query) } },
+                            remove: actions.map { actions in { actions.remove(file, query) } },
+                        )
+                    }
                 } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(file.alias).font(theme.uiFont.bold()).foregroundStyle(theme.color("fg"))
-                        Text(file.path).font(theme.uiFont).foregroundStyle(theme.color("muted")).textSelection(.enabled)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(file.alias).font(theme.uiFont.bold()).foregroundStyle(theme.color("fg"))
+                            Text(file.path).font(theme.uiFont).foregroundStyle(theme.color("muted")).textSelection(.enabled)
+                        }
+                        Spacer()
+                        if let actions {
+                            Button("Open File") { actions.openFile(file) }
+                            Button("New Query…") { actions.edit(file, nil) }
+                        }
                     }
                     .textCase(nil)
                 }
@@ -35,12 +57,15 @@ private struct QueryRow: View {
     @State private var copies = 0
     @State private var isCopied = false
     let query: DrawingData.Query
+    var edit: (() -> Void)?
+    var remove: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(query.table.isEmpty ? query.name : "\(query.name) · table \(query.table)")
                 Text(query.text).font(theme.monoFont).textSelection(.enabled)
+                Text(query.result.map { "= \($0)" } ?? "No match").foregroundStyle(theme.color("muted")).lineLimit(2).textSelection(.enabled)
                 if let problem = query.problem { Text(problem).foregroundStyle(theme.color("error")) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,9 +74,15 @@ private struct QueryRow: View {
                 .buttonStyle(.borderless)
                 .disabled(query.devDrawText == nil)
                 .help("Copy as DevDraw Query")
+            if let edit { Button("Edit Query…", systemImage: "pencil", action: edit).labelStyle(.iconOnly).buttonStyle(.borderless).help("Edit Query…") }
+            if let remove { Button("Remove Query…", systemImage: "trash", action: remove).labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove Query…") }
         }
         .padding(.vertical, 3)
-        .contextMenu { Button("Copy as DevDraw Query", action: copy).disabled(query.devDrawText == nil) }
+        .contextMenu {
+            Button("Copy as DevDraw Query", action: copy).disabled(query.devDrawText == nil)
+            if let edit { Button("Edit Query…", action: edit) }
+            if let remove { Button("Remove Query…", action: remove) }
+        }
         .task(id: copies) {
             guard copies > 0 else { return }
             isCopied = true
@@ -69,7 +100,7 @@ private struct QueryRow: View {
 }
 
 @MainActor
-private enum Clipboard {
+enum Clipboard {
     static func copy(_ text: String) {
         #if os(macOS)
             NSPasteboard.general.clearContents()

@@ -187,7 +187,7 @@
     struct RestoreView: View {
         @Environment(\.dsTheme) private var theme
         @Environment(\.dismiss) private var dismiss
-        let editor: FileEditor
+        let document: any OpenDocument
         @State private var versions: [BackupFolder.Version] = []
         @State private var problem: String?
         @State private var selection: URL?
@@ -209,23 +209,23 @@
                     }
                 }
                 HStack {
-                    Text(editor.session.isDirty ? "Save or undo your changes first." : "The version that is replaced is kept as well.")
+                    Text(document.isDirty ? "Save or undo your changes first." : "The version that is replaced is kept as well.")
                         .foregroundStyle(theme.color("muted"))
                     Spacer()
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                    Button("Restore", action: restore).keyboardShortcut(.defaultAction).disabled(selection == nil || editor.session.isDirty)
+                    Button("Restore", action: restore).keyboardShortcut(.defaultAction).disabled(selection == nil || document.isDirty)
                 }
             }
             .font(theme.uiFont)
             .padding()
             .frame(minWidth: 520, minHeight: 320)
-            .onAppear { do { versions = try editor.backups.versions() } catch { problem = error.localizedDescription } }
+            .onAppear { do { versions = try document.backups.versions() } catch { problem = error.localizedDescription } }
         }
 
         private func restore() {
             guard let version = versions.first(where: { $0.id == selection }) else { return }
             dismiss()
-            Task { await editor.restore(version) }
+            Task { await document.restore(version) }
         }
     }
 
@@ -293,15 +293,15 @@
     /// So items with a shortcut are never disabled. They look at the front window when they are used, and beep if they have nothing to do.
     private struct FileItems: View {
         var body: some View {
-            ShortcutItem("Save") { model in model.editor.map { editor in Task { await editor.save() } } != nil }.keyboardShortcut("s")
+            ShortcutItem("Save") { model in model.document.map { document in Task { await document.save() } } != nil }.keyboardShortcut("s")
             ShortcutItem("Refresh") { $0.refresh() }.keyboardShortcut("r")
             ShortcutItem("Review Changes…") { model in
-                guard model.editor?.session.isDirty == true else { return false }
+                guard model.document?.isDirty == true else { return false }
                 model.show(.review)
                 return true
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            Button("Restore Previous Version…") { FrontWindow.shared.model?.show(.restore) }.disabled(FrontWindow.shared.model?.editor == nil)
+            Button("Restore Previous Version…") { FrontWindow.shared.model?.show(.restore) }.disabled(FrontWindow.shared.model?.document == nil)
         }
     }
 
@@ -327,10 +327,10 @@
         }
 
         /// While text is typed, undo belongs to that text.
-        private func perform(_ action: Selector, _ change: (FileEditor) -> Void) {
+        private func perform(_ action: Selector, _ change: (any OpenDocument) -> Void) {
             if NSApp.keyWindow?.firstResponder is NSText {
                 NSApp.sendAction(action, to: nil, from: nil)
-            } else if let editor = FrontWindow.shared.model?.editor { change(editor) }
+            } else if let document = FrontWindow.shared.model?.document { change(document) }
         }
     }
 

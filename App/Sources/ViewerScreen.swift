@@ -35,22 +35,23 @@ struct ViewerScreen: View {
         }
         #if os(macOS)
         .onAppear { IncomingFiles.shared.openWaitingFile(in: model) }
-        .background(WindowLink(model: model, isEdited: model.editor?.session.isDirty == true))
+        .background(WindowLink(model: model, isEdited: model.document?.isDirty == true))
         .sheet(item: $model.sheet) { sheet in
-            if let editor = model.editor {
+            if let document = model.document {
                 Group {
                     switch sheet {
-                    case .review: ReviewView(editor: editor)
-                    case .restore: RestoreView(editor: editor)
+                    case .review:
+                        if let editor = model.editor { ReviewView(editor: editor) } else if let drawing = model.drawing { DrawingReview(editor: drawing) }
+                    case .restore: RestoreView(document: document)
                     }
                 }
                 .devStyle(AppStyle.store, requested: nil)
             }
         }
-        .alert("DevData", isPresented: Binding { model.editor?.message != nil } set: { if !$0 { model.editor?.closeMessage() } }) {
+        .alert("DevData", isPresented: Binding { model.document?.message != nil } set: { if !$0 { model.document?.closeMessage() } }) {
             Button("OK") {}
-            if let copy = model.editor?.copy { Button("Show Copy in Finder") { NSWorkspace.shared.activateFileViewerSelecting([copy]) } }
-        } message: { Text(model.editor?.message ?? "") }
+            if let copy = model.document?.copy { Button("Show Copy in Finder") { NSWorkspace.shared.activateFileViewerSelecting([copy]) } }
+        } message: { Text(model.document?.message ?? "") }
         #endif
             .fileImporter(isPresented: $picks, allowedContentTypes: Self.types) { result in
                 // A failure here means that the user closed the panel or the system has already said why.
@@ -81,7 +82,7 @@ struct ViewerScreen: View {
     private var title: String {
         switch model.state {
         case let .shown(opened): opened.name
-        case let .drawing(name, _): name
+        case let .drawing(opened): opened.name
         default: "DevData"
         }
     }
@@ -108,8 +109,12 @@ struct ViewerScreen: View {
                     Text("This JSON file has no list of objects to show as a table.").foregroundStyle(theme.color("muted"))
                 }
             #endif
-        case let .drawing(_, drawing):
-            DrawingDataView(drawing: drawing)
+        case let .drawing(opened):
+            #if os(macOS)
+                if let editor = model.drawing { DrawingEditorView(editor: editor) }
+            #else
+                DrawingDataView(drawing: opened.data)
+            #endif
         case let .choosingEncoding(url, candidates):
             VStack(spacing: 12) {
                 Text(OpenProblem.encodingUnclear(candidates).message)
@@ -190,14 +195,22 @@ private struct StatusBar: View {
     private var text: String {
         switch model.state {
         case let .shown(opened): text(opened)
-        case let .drawing(_, drawing): Self.text(drawing)
+        case let .drawing(opened): text(opened)
         default: ""
         }
     }
 
-    private static func text(_ drawing: DrawingData) -> String {
-        let files = drawing.files.count, queries = drawing.files.map(\.queries.count).reduce(0, +)
-        return "\(files) linked \(files == 1 ? "file" : "files") · \(queries) \(queries == 1 ? "query" : "queries")"
+    private func text(_ opened: ViewerModel.OpenedDrawing) -> String {
+        var data = opened.data, parts: [String] = []
+        #if os(macOS)
+            if let drawing = model.drawing {
+                data = drawing.data
+                if drawing.isSaving { parts.append("Saving…") } else if drawing.isDirty { parts.append("Edited") }
+            }
+        #endif
+        let files = data.files.count, queries = data.files.map(\.queries.count).reduce(0, +)
+        parts += ["\(files) linked \(files == 1 ? "file" : "files")", "\(queries) \(queries == 1 ? "query" : "queries")"]
+        return parts.joined(separator: " · ")
     }
 
     /// Size, encoding, and how long opening took.

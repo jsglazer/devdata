@@ -43,7 +43,7 @@ public struct QueryResult: Sendable {
 }
 
 /// Why a statement cannot run. Nothing was changed.
-public struct SQLProblem: Error, Equatable, Sendable {
+public struct SQLProblem: UserProblem, Equatable, Sendable {
     public let message: String
     package init(_ message: String) { self.message = message }
 }

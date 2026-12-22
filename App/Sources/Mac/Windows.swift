@@ -56,11 +56,29 @@
 
         func receive(_ urls: [URL]) {
             for url in urls {
-                if let model = OpenWindows.model(showing: url), !model.isUnused {
-                    OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
-                } else { open { $0.open(url) } }
+                if OpenLink.isLink(url) { receive(link: url) } else { show(url) { $0.open(url) } }
             }
             NSApp.activate()
+        }
+
+        /// A link can come from any program, so it only opens a file, and only one that the user has given access to.
+        private func receive(link: URL) {
+            do {
+                let file = try URL(filePath: OpenLink(link).path)
+                show(file) { $0.openNamed(file) }
+            } catch {
+                let message = error.message
+                open { $0.fail(message) }
+            }
+        }
+
+        /// Opens a file that another file names.
+        func showNamed(_ file: URL) { show(file) { $0.openNamed(file) } }
+
+        private func show(_ file: URL, _ body: @escaping @MainActor (ViewerModel) -> Void) {
+            if let model = OpenWindows.model(showing: file), !model.isUnused {
+                OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
+            } else { open(body) }
         }
 
         /// Opens something in a window that shows nothing yet, or else in a new tab.
@@ -131,9 +149,9 @@
 
         func applicationDidFinishLaunching(_: Notification) {
             IncomingFiles.shared.launched()
+            let storage = EditorSurroundings.app.storage, now = EditorSurroundings.app.now()
             Task.detached(priority: .background) {
-                let now = EditorSurroundings.app.now()
-                do { try EditorSurroundings.app.storage.removeBackups(before: now.addingTimeInterval(-FileSaver.backupLifetime)) } catch {
+                do { try storage.removeBackups(before: now.addingTimeInterval(-FileSaver.backupLifetime)) } catch {
                     // They only take up space, and the next start tries again.
                     Logger(subsystem: "com.jsglazer.devdata", category: "backups").error("Old backups were not removed: \(error)")
                 }
@@ -142,14 +160,14 @@
 
         /// Asks about each file with unsaved changes. Nothing is given up before every question is answered.
         func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-            let models = OpenWindows.models.filter { $0.editor?.isSettled == false }
+            let models = OpenWindows.models.filter { $0.document?.isSettled == false }
             guard !models.isEmpty else { return .terminateNow }
             Task {
                 for model in models {
                     OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
-                    guard await model.editor?.mayClose() ?? true else { app.reply(toApplicationShouldTerminate: false); return }
+                    guard await model.document?.mayClose() ?? true else { app.reply(toApplicationShouldTerminate: false); return }
                 }
-                for model in models { await model.editor?.release() }
+                for model in models { await model.document?.release() }
                 app.reply(toApplicationShouldTerminate: true)
             }
             return .terminateLater
@@ -216,7 +234,7 @@
         override func forwardingTarget(for selector: Selector!) -> Any? { next?.responds(to: selector) == true ? next : super.forwardingTarget(for: selector) }
 
         func windowShouldClose(_ window: NSWindow) -> Bool {
-            guard let editor = model.editor,
+            guard let editor = model.document,
                   !editor.isSettled || !editor.finishTyping() || !editor.isSettled else { return next?.windowShouldClose?(window) ?? true }
             Task {
                 // The question belongs to this file, which can be in a tab behind another one.
@@ -241,6 +259,18 @@
             if isMissing { return await ask(message, "", ["Save It There Again", "Cancel"]) == 0 ? .mine : .cancel }
             let details = "The version you do not keep is saved as a separate copy."
             return await [.mine, .other, .cancel][ask(message, details, ["Keep My Version", "Keep the Other Version", "Cancel"])]
+        }
+
+        func folder(for file: URL) async -> URL? {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.directoryURL = file.deletingLastPathComponent()
+            panel.prompt = "Allow Access"
+            panel.message = "DevData has no access to “\(file.lastPathComponent)” yet. Choose its folder, or one around it. "
+                + "DevData asks only once for each folder.\n"
+                + file.deletingLastPathComponent().path
+            return await panel.begin() == .OK ? panel.url : nil
         }
 
         private func ask(_ title: String, _ details: String, _ buttons: [String], destructive: Int? = nil) async -> Int {

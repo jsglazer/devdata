@@ -1,5 +1,6 @@
 #if os(macOS)
     import DevDataCore
+    import DevDataDrawings
     import DevDataFiles
     import DevDataSQL
     import DevDataSQLChanges
@@ -29,17 +30,22 @@
         var preview: Preview?
         private(set) var naIsText = false
         let names: SQLNames
+        let queries: SavedQueriesModel
+        /// The saved query that the statement was taken from.
+        private(set) var usedName: String?
 
+        @ObservationIgnored var copyText: @MainActor (String) -> Void = { Clipboard.copy($0) }
         @ObservationIgnored private weak var editor: FileEditor?
         @ObservationIgnored private let storage: AppFolders
         @ObservationIgnored private var running: Task<Void, Never>?
 
-        init(_ editor: FileEditor, storage: AppFolders) {
+        init(_ editor: FileEditor) {
             self.editor = editor
-            self.storage = storage
+            storage = editor.surroundings.storage
+            queries = SavedQueriesModel(editor.access.url, columns: editor.session.current.original.columns, surroundings: editor.surroundings)
             names = SQLNames(editor.session.current.original)
             text = "SELECT * FROM \(Self.quoted(names.tables.first?.name ?? "data"))"
-            do { naIsText = try storage.settings(of: editor.access.url).naIsText } catch { problem = Self.text(error) }
+            do { naIsText = try storage.settings(of: editor.access.url).naIsText } catch { problem = error.userMessage }
         }
 
         /// A name as it has to be typed.
@@ -50,6 +56,7 @@
         /// Continues where the pane was before the file was read again.
         func takeOver(_ old: SQLModel) {
             (isShown, text, status, problem) = (old.isShown, old.text, old.status, old.problem)
+            usedName = old.usedName
             (result, resultNumber) = (old.result, old.resultNumber)
         }
 
@@ -57,29 +64,63 @@
         func setNAIsText(_ new: Bool) {
             guard let editor else { return }
             naIsText = new
-            do { try storage.keep(FileSettings(naIsText: new), of: editor.access.url) } catch { problem = "This choice could not be kept. \(Self.text(error))" }
+            do {
+                var settings = try storage.settings(of: editor.access.url)
+                settings.naIsText = new
+                try storage.keep(settings, of: editor.access.url)
+            } catch { problem = "This choice could not be kept. \(error.userMessage)" }
+        }
+
+        /// Runs a saved query. An UPDATE or DELETE shows its preview like one that was typed.
+        func use(_ query: SavedQuery) {
+            guard !isRunning else { return }
+            text = query.sql
+            usedName = query.name
+            run()
+        }
+
+        func save(as name: String) async {
+            await queries.save(text, as: name)
+            if queries.problem == nil { usedName = name }
         }
 
         func run() {
             guard let editor, !isRunning, editor.finishTyping() else { return }
-            let snapshot = editor.session.snapshot, sql = text, naIsText = naIsText
+            let snapshot = editor.session.snapshot, sql = text, naIsText = naIsText, start = ContinuousClock.now
+            work {
+                let outcome = try SQLStatement.run(sql, on: snapshot, naIsText: naIsText, memory: SystemMemory.memoryGuard)
+                // Counted here, because there can be millions.
+                if case let .changes(proposal, _) = outcome { return (outcome, proposal.list.typeChangeCount) }
+                return (outcome, 0)
+            } then: { [weak self] outcome, typeChanges in
+                self?.show(outcome, of: sql, typeChanges, time: ContinuousClock.now - start)
+            }
+        }
+
+        /// Copies the statement in DevDraw's language, but only if that gives the same result for this file.
+        func copyAsDevDrawQuery() {
+            guard let editor, !isRunning, editor.finishTyping() else { return }
+            let file = editor.session.current, sql = text, naIsText = naIsText
+            work { try DevDrawCopy(sql, in: file, naIsText: naIsText, memory: SystemMemory.memoryGuard) } then: { [weak self] copy in
+                guard let self else { return }
+                copyText(copy.text)
+                let table = copy.table.isEmpty ? "" : " In DevDraw, choose the table “\(copy.table)”."
+                status = "Copied: \(copy.text)\(table) Checked on this file: both give the same \(Self.count(copy.count, "cell"))."
+            }
+        }
+
+        private func work<Result: Sendable>(_ body: @escaping @Sendable () throws -> Result, then finish: @escaping @MainActor (Result) -> Void) {
             problem = nil
             status = ""
             isRunning = true
             running = Task {
-                let start = ContinuousClock.now
-                let work = Task.detached(priority: .userInitiated) {
-                    let outcome = try SQLStatement.run(sql, on: snapshot, naIsText: naIsText, memory: SystemMemory.memoryGuard)
-                    // Counted here, because there can be millions.
-                    if case let .changes(proposal, _) = outcome { return (outcome, proposal.list.typeChangeCount) }
-                    return (outcome, 0)
-                }
-                let done = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
-                isRunning = false
-                switch done {
-                case let .success((outcome, typeChanges)): show(outcome, of: sql, typeChanges, time: ContinuousClock.now - start)
-                case .failure(is CancellationError): status = "Cancelled"
-                case let .failure(error): problem = Self.text(error)
+                do {
+                    let result = try await inBackground(body)
+                    isRunning = false
+                    finish(result)
+                } catch {
+                    isRunning = false
+                    if error is CancellationError { status = "Cancelled" } else { problem = error.userMessage }
                 }
             }
         }
@@ -116,10 +157,6 @@
             }
             editor?.recordSQL(preview.statement, Self.count(preview.proposal.list.count, "change"))
             status = "\(Self.count(preview.proposal.list.count, "change")) made. Undo takes them back, and Save writes them to the file."
-        }
-
-        private static func text(_ error: any Error) -> String {
-            (error as? SQLProblem)?.message ?? (error as? EditProblem)?.message ?? (error as? OpenProblem)?.message ?? error.localizedDescription
         }
     }
 #endif

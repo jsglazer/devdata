@@ -15,14 +15,22 @@ final class ViewerModel {
         /// Memory of the whole app after opening, and the most it used.
         let memory: (now: Int, peak: Int)?
         #if os(macOS)
-            let editing: Editing
+            let editing: Editing<EditSession>
+        #endif
+    }
+
+    struct OpenedDrawing: Sendable {
+        let name: String
+        let data: DrawingData
+        #if os(macOS)
+            let editing: Editing<DrawingSession>
         #endif
     }
 
     #if os(macOS)
         /// What an editor starts with.
-        struct Editing: Sendable {
-            let session: EditSession
+        struct Editing<Session: DocumentSession>: Sendable {
+            let session: Session
             /// What the disk held last.
             let onDisk: [UInt8]
             let access: FileAccess
@@ -34,7 +42,7 @@ final class ViewerModel {
         case empty
         case loading(String)
         case shown(Opened)
-        case drawing(name: String, DrawingData)
+        case drawing(OpenedDrawing)
         case choosingEncoding(URL, [TextEncoding])
         #if os(macOS)
             /// Changes from the last time were not saved.
@@ -48,6 +56,9 @@ final class ViewerModel {
 
     #if os(macOS)
         private(set) var editor: FileEditor?
+        private(set) var drawing: DrawingEditor?
+        /// Whichever of the two is open.
+        var document: (any OpenDocument)? { editor ?? drawing }
         @ObservationIgnored let surroundings: EditorSurroundings
         @ObservationIgnored let prompts: any EditorPrompts
         /// The file that is open or being opened here.
@@ -55,8 +66,8 @@ final class ViewerModel {
         /// Mentioned when the next file is open.
         @ObservationIgnored private var nextCopy: URL?
 
-        init(surroundings: EditorSurroundings = .app, prompts: (any EditorPrompts)? = nil) {
-            self.surroundings = surroundings
+        init(surroundings: EditorSurroundings? = nil, prompts: (any EditorPrompts)? = nil) {
+            self.surroundings = surroundings ?? .app
             self.prompts = prompts ?? AlertPrompts()
         }
 
@@ -80,15 +91,7 @@ final class ViewerModel {
         func focusFilter() { filterRequests += 1 }
 
         /// Takes over a value that is still being typed first, so that it is in the list.
-        func show(_ sheet: Sheet) { if editor?.finishTyping() == true { self.sheet = sheet } }
-
-        /// Whether another file can take this window without anything getting lost.
-        var isUnused: Bool {
-            switch state {
-            case .empty, .failed: true
-            default: false
-            }
-        }
+        func show(_ sheet: Sheet) { if document?.finishTyping() == true { self.sheet = sheet } }
 
         func open(_ url: URL, encoding: TextEncoding? = nil) {
             // Two windows with the same file would only get in each other's way.
@@ -97,13 +100,9 @@ final class ViewerModel {
             leaveFile { model in model.load(url, encoding: encoding, unsaved: .ask) }
         }
 
-        /// Continues with the changes that were not saved the last time.
-        func continueUnsavedChanges(of url: URL) { load(url, encoding: nil, unsaved: .restore) }
-        func discardUnsavedChanges(of url: URL) { load(url, encoding: nil, unsaved: .discard) }
+        fileprivate enum Unsaved { case ask, restore, discard }
 
-        private enum Unsaved { case ask, restore, discard }
-
-        private func load(_ url: URL, encoding: TextEncoding?, unsaved: Unsaved) {
+        fileprivate func load(_ url: URL, encoding: TextEncoding?, unsaved: Unsaved) {
             let storage = surroundings.storage
             start("Opening \(url.lastPathComponent)…", url: url) {
                 let recovery = storage.recovery(of: url)
@@ -120,29 +119,35 @@ final class ViewerModel {
 
         private nonisolated static func recover(_ url: URL, from recovery: RecoveryFolder) throws -> State {
             let access = FileAccess(url), start = ContinuousClock.now
-            do {
-                let session = try recovery.session(memory: SystemMemory.memoryGuard)
+            func editing<Session: DocumentSession>() throws -> Editing<Session> {
+                let session: Session = try recovery.session(memory: SystemMemory.memoryGuard)
                 let onDisk = try session.savedBytes(memory: SystemMemory.memoryGuard)
-                return .shown(opened(
-                    session.current.original,
-                    start: start,
-                    editing: .init(session: session, onDisk: onDisk, access: access, isRecovered: true),
-                ))
+                return Editing(session: session, onDisk: onDisk, access: access, isRecovered: true)
+            }
+            do {
+                if DrawingData.isDrawing(fileName: url.lastPathComponent) { return try .drawing(opened(editing())) }
+                let editing: Editing<EditSession> = try editing()
+                return .shown(opened(editing.session.current.original, start: start, editing: editing))
             } catch is CancellationError { throw CancellationError() } catch {
                 throw OpenProblem.unsupported("The unsaved changes of \(url.lastPathComponent) could not be read. Open the file again to discard them.")
             }
         }
 
+        private nonisolated static func opened(_ editing: Editing<DrawingSession>) -> OpenedDrawing {
+            OpenedDrawing(name: editing.access.url.lastPathComponent, data: editing.session.data, editing: editing)
+        }
+
         /// Reads the file again. The filter and the SQL pane stay.
-        func readAgain(after old: FileEditor?) {
+        /// - Parameter keepsUnsaved: whether changes that are still kept from an earlier time are offered.
+        func readAgain(after old: FileEditor?, keepsUnsaved: Bool = true) {
             guard let url else { return }
             refreshed = old ?? refreshed
-            load(url, encoding: refreshed?.session.current.original.encoding, unsaved: old == nil ? .ask : .discard)
+            load(url, encoding: refreshed?.session.current.original.encoding, unsaved: keepsUnsaved ? .ask : .discard)
         }
 
         /// Asks about unsaved changes, closes the open file and continues.
         private func leaveFile(then next: @escaping @MainActor (ViewerModel) -> Void) {
-            guard let editor else { next(self); return }
+            guard let editor = document else { next(self); return }
             if editor.isSettled, editor.finishTyping(), editor.isSettled { next(self); return }
             Task {
                 guard await editor.mayClose() else { return }
@@ -159,17 +164,35 @@ final class ViewerModel {
         }
 
         private func startEditing() {
-            guard case let .shown(opened) = state else { return }
-            let editing = opened.editing, url = editing.access.url
-            let new = FileEditor(
-                editing.session, onDisk: editing.onDisk, access: editing.access, isRecovered: editing.isRecovered, surroundings: surroundings, prompts: prompts,
-            )
+            switch state {
+            case let .shown(opened): startEditing(opened.editing, encoding: opened.file.encoding)
+            case let .drawing(opened):
+                let editing = opened.editing
+                let new = DrawingEditor(
+                    editing.session, onDisk: editing.onDisk, access: editing.access, isRecovered: editing.isRecovered, surroundings: surroundings,
+                    prompts: prompts,
+                )
+                connect(new, encoding: nil)
+                drawing = new
+            default: break
+            }
+        }
+
+        private func connect(_ new: DocumentEditor<some Any>, encoding: TextEncoding?) {
+            let url = new.access.url
             new.reopen = { [weak self] copy in
                 self?.nextCopy = copy
-                self?.load(url, encoding: opened.file.encoding, unsaved: .discard)
+                self?.load(url, encoding: encoding, unsaved: .discard)
             }
             if let nextCopy { new.tellAboutCopy(nextCopy) }
             nextCopy = nil
+        }
+
+        private func startEditing(_ editing: Editing<EditSession>, encoding: TextEncoding) {
+            let new = FileEditor(
+                editing.session, onDisk: editing.onDisk, access: editing.access, isRecovered: editing.isRecovered, surroundings: surroundings, prompts: prompts,
+            )
+            connect(new, encoding: encoding)
             new.recordSQL = { [weak self] statement, outcome in
                 guard let self else { return }
                 history = (history + [ExecutedSQL(time: surroundings.now(), statement: statement, outcome: outcome)]).suffix(ExecutedSQL.kept)
@@ -218,6 +241,7 @@ final class ViewerModel {
         state = .loading(message)
         #if os(macOS)
             editor = nil
+            drawing = nil
             sheet = nil
             self.url = url
         #endif
@@ -231,8 +255,7 @@ final class ViewerModel {
             case let .success(loaded): state = loaded
             case .failure(is CancellationError): state = .empty
             case let .failure(OpenProblem.encodingUnclear(candidates)): state = .choosingEncoding(url, candidates)
-            case let .failure(problem as OpenProblem): state = .failed(problem.message)
-            case let .failure(error): state = .failed(error.localizedDescription)
+            case let .failure(error): state = .failed(error.userMessage)
             }
             #if os(macOS)
                 startEditing()
@@ -255,7 +278,13 @@ final class ViewerModel {
         #endif
         let start = ContinuousClock.now
         guard let bytes = try DiskFile(url).contents(memory: SystemMemory.memoryGuard) else { throw CocoaError(.fileReadNoSuchFile) }
-        guard let kind else { return try .drawing(name: name, DrawingData(bytes: bytes)) }
+        guard let kind else {
+            #if os(macOS)
+                return try .drawing(opened(.init(session: DrawingSession(bytes: bytes), onDisk: bytes, access: access, isRecovered: false)))
+            #else
+                return try .drawing(.init(name: name, data: DrawingData(bytes: bytes)))
+            #endif
+        }
         let file = try DataFile(bytes: bytes, options: .init(kind: kind, encoding: encoding), memory: SystemMemory.memoryGuard)
         #if os(macOS)
             return .shown(opened(file, start: start, editing: .init(session: EditSession(file), onDisk: bytes, access: access, isRecovered: false)))
@@ -266,7 +295,7 @@ final class ViewerModel {
     }
 
     #if os(macOS)
-        private nonisolated static func opened(_ file: DataFile, start: ContinuousClock.Instant, editing: Editing) -> Opened {
+        private nonisolated static func opened(_ file: DataFile, start: ContinuousClock.Instant, editing: Editing<EditSession>) -> Opened {
             Opened(name: editing.access.url.lastPathComponent, file: file, seconds: seconds(since: start), memory: SystemMemory.used(), editing: editing)
         }
     #endif
@@ -276,3 +305,33 @@ final class ViewerModel {
         return Double(time.seconds) + Double(time.attoseconds) / 1e18
     }
 }
+
+#if os(macOS)
+    extension ViewerModel {
+        /// Whether another file can take this window without anything getting lost.
+        var isUnused: Bool {
+            switch state {
+            case .empty, .failed: true
+            default: false
+            }
+        }
+
+        /// Continues with the changes that were not saved the last time.
+        func continueUnsavedChanges(of url: URL) { load(url, encoding: nil, unsaved: .restore) }
+        func discardUnsavedChanges(of url: URL) { load(url, encoding: nil, unsaved: .discard) }
+
+        /// Opens a file that a link or a drawing names. The user is asked for its folder if the app has no access to it yet.
+        func openNamed(_ url: URL) {
+            state = .loading("Opening \(url.lastPathComponent)…")
+            self.url = url
+            Task {
+                do {
+                    try await surroundings.folders.reach(url, asking: prompts)
+                    open(url)
+                } catch { state = .failed(error.userMessage) }
+            }
+        }
+
+        func fail(_ message: String) { if isUnused { state = .failed(message) } }
+    }
+#endif

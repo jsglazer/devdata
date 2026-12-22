@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: 1.0.8
+    MARKETING_VERSION: 1.0.9
     CURRENT_PROJECT_VERSION: 1
     DEVELOPMENT_TEAM: PWGXN26URQ
     CODE_SIGN_STYLE: Automatic
@@ -65,6 +65,10 @@ targets:
         com.apple.security.files.bookmarks.app-scope: true
         # DevStyle: the shared style folder every app reads.
         com.apple.security.application-groups: [PWGXN26URQ.com.jsglazer.devstyle]
+        # Saved queries are small files in the app's own iCloud folder.
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.jsglazer.devdata]
+        com.apple.developer.ubiquity-container-identifiers: [iCloud.com.jsglazer.devdata]
+        com.apple.developer.icloud-services: [CloudDocuments]
     info:
       path: Generated/Info-macOS.plist
       properties:
@@ -79,9 +83,14 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.comma-separated-values-text, public.json, com.microsoft.jsonc]
           - CFBundleTypeName: DevDraw Drawing
-            CFBundleTypeRole: Viewer
+            CFBundleTypeRole: Editor
             LSHandlerRank: Alternate
             LSItemContentTypes: [com.jsglazer.dev-draw.drawing]
+        # DevDraw's Edit in DevData button. See Docs/LINKS.md.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.jsglazer.devdata
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes: [devdata]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: com.microsoft.jsonc
             UTTypeDescription: JSON with Comments

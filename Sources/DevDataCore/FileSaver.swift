@@ -89,16 +89,16 @@ public struct FileSaver: Sendable {
 
     /// Saves the changes if the file on disk is still what is expected. If the content would be the same, nothing is written.
     /// - Parameter expected: what the disk held after the last save, or when the file was opened.
-    public func save(_ edited: EditedFile, over expected: [UInt8]) throws -> SavedFile {
-        let new = try edited.composed(memory: memory).bytes
+    public func save(_ edited: some SavableContent, over expected: [UInt8]) throws -> SavedFile {
+        let new = try edited.newBytes(memory: memory)
         guard new != expected else { return SavedFile(bytes: expected, warning: nil) }
         return try write(new, over: expected, previous: expected)
     }
 
     /// After a conflict: keeps the disk's version as a copy, then saves the user's version over it.
     /// - Parameter expected: what the disk held before the other program changed it. It is backed up if the file is gone.
-    public func saveKeepingDiskVersionAsCopy(_ edited: EditedFile, over expected: [UInt8]) throws -> SavedFile {
-        let new = try edited.composed(memory: memory).bytes
+    public func saveKeepingDiskVersionAsCopy(_ edited: some SavableContent, over expected: [UInt8]) throws -> SavedFile {
+        let new = try edited.newBytes(memory: memory)
         guard let found = try attempt(SaveProblem.notWritten, { try file.contents() }) else { return try write(new, over: nil, previous: expected) }
         let copy = try attempt(SaveProblem.noConflictCopy) { try copies.add(found, of: file.name, at: now()) }
         var saved = try write(new, over: found, previous: found)
@@ -113,9 +113,9 @@ public struct FileSaver: Sendable {
     }
 
     /// After a conflict: keeps the user's version as a copy and leaves the disk's version alone. Returns where the copy is.
-    public func keepEditsAsCopy(_ edited: EditedFile) throws -> String {
-        let new = try edited.composed(memory: memory)
-        return try attempt(SaveProblem.noConflictCopy) { try copies.add(new.bytes, of: file.name, at: now()) }
+    public func keepEditsAsCopy(_ edited: some SavableContent) throws -> String {
+        let new = try edited.newBytes(memory: memory)
+        return try attempt(SaveProblem.noConflictCopy) { try copies.add(new, of: file.name, at: now()) }
     }
 
     /// - Parameter expected: what must still be on disk, or nil if no file may be there.

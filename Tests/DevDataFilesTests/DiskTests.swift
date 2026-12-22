@@ -145,7 +145,7 @@ final class DiskTests {
         try recovery.keep(session, digest: RecoveryFolder.digest(old))
         #expect(try storage.filesWithUnsavedChanges() == [file])
 
-        let again = try recovery.session(memory: .unlimited)
+        let again = try recovery.session(EditSession.self, memory: .unlimited)
         #expect(again.isDirty && !again.canUndo)
         #expect(try again.savedBytes(memory: .unlimited) == session.savedBytes(memory: .unlimited))
         for (a, b) in [(again.current, session.current), (again.saved, session.saved)] {
@@ -168,6 +168,6 @@ final class DiskTests {
         try recovery.keep(session, digest: RecoveryFolder.digest(old))
         let kept = try #require(FileManager.default.contentsOfDirectory(at: root.appending(path: "Unsaved Changes"), includingPropertiesForKeys: nil).first)
         try Data(old.dropLast()).write(to: kept.appending(path: "base"))
-        #expect(throws: (any Error).self) { try recovery.session(memory: .unlimited) }
+        #expect(throws: (any Error).self) { try recovery.session(EditSession.self, memory: .unlimited) }
     }
 }

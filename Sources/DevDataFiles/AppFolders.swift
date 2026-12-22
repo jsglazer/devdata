@@ -15,6 +15,11 @@ public struct AppFolders: Sendable {
         ConflictCopyFolders([file.resolvingSymlinksInPath().deletingLastPathComponent(), root.appending(path: "Conflict Copies")])
     }
 
+    /// The copy of all saved queries on this device.
+    public var queries: URL { root.appending(path: "Saved Queries") }
+    /// The folders that the user has given access to.
+    public var allowedFolders: URL { root.appending(path: "Allowed Folders.plist") }
+
     /// What the user chose for a file. The file itself never says so.
     public func settings(of file: URL) throws -> FileSettings {
         do { return try PropertyListDecoder().decode(FileSettings.self, from: Data(contentsOf: settingsURL(file))) } catch let error as NSError
@@ -59,18 +64,26 @@ public struct FileSettings: Codable, Equatable, Sendable {
     /// Whether SQL takes NA for an ordinary text, for example the country code of Namibia.
     public var naIsText: Bool
 
-    public init(naIsText: Bool = false) { self.naIsText = naIsText }
+    /// Which saved queries belong to the file, if DevData had to ask.
+    public var queries: UUID?
+
+    public init(naIsText: Bool = false, queries: UUID? = nil) {
+        self.naIsText = naIsText
+        self.queries = queries
+    }
 }
 
 /// The unsaved changes of one file, kept until they are saved or discarded. Holds the content the changes were made in as well,
 /// so that they fit even if another program changes the file afterwards.
 public struct RecoveryFolder: Sendable {
-    private struct Contents: Codable {
+    private struct Contents<Record: Codable>: Codable {
         let path: String
         /// Finds a base that was not written completely.
         let baseDigest: Data
-        let session: EditSession.Record
+        let session: Record
     }
+
+    private struct Owner: Decodable { let path: String }
 
     private let folder: URL
     private let file: URL
@@ -92,7 +105,7 @@ public struct RecoveryFolder: Sendable {
         try RawFile.create(base, bytes: bytes)
     }
 
-    public func keep(_ session: EditSession, digest: Data) throws {
+    public func keep(_ session: some DocumentSession, digest: Data) throws {
         let contents = Contents(path: file.path, baseDigest: digest, session: session.record)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -101,10 +114,10 @@ public struct RecoveryFolder: Sendable {
 
     public static func digest(_ bytes: [UInt8]) -> Data { Data(SHA256.hash(data: bytes)) }
 
-    public func session(memory: MemoryGuard) throws -> EditSession {
-        let contents = try PropertyListDecoder().decode(Contents.self, from: Data(contentsOf: changes))
+    public func session<Session: DocumentSession>(_: Session.Type = Session.self, memory: MemoryGuard) throws -> Session {
+        let contents = try PropertyListDecoder().decode(Contents<Session.Record>.self, from: Data(contentsOf: changes))
         guard let bytes = try RawFile.read(base, memory: memory), Self.digest(bytes) == contents.baseDigest else { throw CocoaError(.fileReadCorruptFile) }
-        return try EditSession(bytes: bytes, record: contents.session, memory: memory)
+        return try Session(bytes: bytes, record: contents.session, memory: memory)
     }
 
     public func remove() throws {
@@ -114,7 +127,7 @@ public struct RecoveryFolder: Sendable {
     /// The file that a folder with kept changes belongs to.
     static func file(_ folder: URL) -> URL? {
         guard let data = try? Data(contentsOf: folder.appending(path: changesName)),
-              let contents = try? PropertyListDecoder().decode(Contents.self, from: data) else { return nil }
+              let contents = try? PropertyListDecoder().decode(Owner.self, from: data) else { return nil }
         return URL(filePath: contents.path)
     }
 }

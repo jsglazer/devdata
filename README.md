@@ -2,13 +2,13 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.8 is milestone 4 of 6, plus a read-only list of the data in a DevDraw drawing. The Mac app edits and saves; the iPhone and iPad app shows files only.
+**Status:** in development. Version 1.0.9 is milestone 5 of 6. The Mac app edits and saves; the iPhone and iPad app shows files only.
 
 ## What works now
 
 - **Open** CSV (comma or semicolon), JSON and JSONC files, in UTF-8, UTF-16, Windows-1252 or Latin-1. If the encoding is unclear, DevData asks. A malformed file is refused with the line number, never repaired.
 - **Scroll** tables of up to 1 million rows. **Test Files** in the toolbar makes one to try.
-- **DevDraw drawings**: open a `.devdraw` file to list its linked data files and their queries. **Copy as DevDraw Query** copies a query, ready to paste into another drawing. The drawing is never changed.
+- **DevDraw drawings**: open a `.devdraw` file to list its linked data files, their queries and the stored results. **Copy as DevDraw Query** copies a query, ready to paste into another drawing.
 
 On the Mac also:
 
@@ -18,6 +18,10 @@ On the Mac also:
 - **Delete rows** with the context menu or the Delete key. A deleted JSON row takes along the comments on its line and directly above it. **Add rows** with Option-Command-N. A new JSON row has the names of the row it is added below, each `null` until you fill it in.
 - **JSON tree** (Option-Command-J, or Table/Tree beside the filter): shows and edits every value, however deep it is. The arrow keys open and close, Return edits. A JSON file without a list of objects, such as a settings file, opens as a tree.
 - **SQL** (Option-Command-S): `SELECT` shows its rows below the statement. `UPDATE` and `DELETE` first list every change, and **Apply** makes exactly those changes as one undo step. Nothing is written until you save. The statements that were carried out are listed at the bottom of the window until you close it.
+- **Saved queries**: the Queries menu in the SQL pane saves a statement under a name and runs it later. A saved `UPDATE` or `DELETE` shows its preview like any other.
+- **Edit the queries of a drawing**: add, change, rename and remove them, and see the result while you type. Saving changes only the queries and their stored results; every other byte of the drawing stays.
+- **Copy SQL for DevDraw**: Queries > Copy as DevDraw Query puts a simple `SELECT` into DevDraw's language, if both give the same result. If not, DevData says what prevents it.
+- **Edit in DevData** in DevDraw opens the data file here. The link is described in [Docs/LINKS.md](Docs/LINKS.md).
 - **Undo and redo** every change, also after saving.
 - **Filter** the rows with a regular expression, in all columns or one. Each cell is searched on its own, so `^` and `$` are its start and end.
 - **Review Changes** lists every unsaved change as old and new value. **Save** is the only thing that writes to your file.
@@ -26,7 +30,7 @@ On the Mac also:
 
 ## Planned
 
-Saved queries in iCloud, editing the queries of a drawing, copying simple SQL as a DevDraw query, and one-cell edits on iPhone and iPad.
+Saved queries, links and one-cell edits on iPhone and iPad.
 
 ## SQL
 
@@ -37,6 +41,19 @@ Saved queries in iCloud, editing the queries of a drawing, copying simple SQL as
 - In JSON the preview marks every value that would get another type, such as number → text.
 - Only one `SELECT`, `UPDATE` or `DELETE` at a time. Everything else is refused, and a statement that runs too long can be stopped.
 - The iPhone and iPad app has no SQL yet, and will only get `SELECT`.
+
+## Saved queries
+
+- Each data file has its own small file with queries, in DevData's folder in iCloud. Without iCloud the queries stay on the Mac and go to iCloud when it is back.
+- If two devices change the same query, both versions are kept. One of them gets the name "name (2)".
+- DevData finds the queries of a file by its place, its name and its columns, so they are still there after a rename or a move. It attaches them by itself only if exactly one set fits. Otherwise it asks. **Queries > Use Queries of Another File** attaches a set by hand.
+- Queries are never deleted because a file was not found.
+
+## Drawings
+
+- The result of an edited query is computed by DevDraw's own code from the data file as it is saved on the disk. If that file cannot be read, the old result stays and DevData says so.
+- A query that a label uses keeps its name, because the label would lose it.
+- DevData asks for the folder of a linked file if it has no access to it yet.
 
 ## How saving works
 
@@ -51,11 +68,12 @@ Saved queries in iCloud, editing the queries of a drawing, copying simple SQL as
 - JSON is shown as a table only if it is a list of objects, or has one directly inside its outer object. The table shows the first such list, and rows can be added only there.
 - Names cannot be changed, added or removed, and objects and lists cannot be typed in. Comments are kept but not shown.
 - The iPhone and iPad app has no tree yet.
+- Files are linked to a drawing in DevDraw, not here.
 - macOS 15, iOS 18 or later.
 
 ## Build
 
-`Package.swift` holds the logic: `DevDataCore` (pure), `DevDataFiles` (the disk), `DevDataSQL` (`SELECT`, with the SQLite of the system), `DevDataSQLChanges` (`UPDATE` and `DELETE`, linked by the Mac app only), `DevDataDrawings` (DevDraw drawings, read with DevDraw's own code) and `DevDataSamples` (test files). The apps are in `App/`, generated by XcodeGen.
+`Package.swift` holds the logic: `DevDataCore` (pure), `DevDataFiles` (the disk), `DevDataSQL` (`SELECT`, with the SQLite of the system), `DevDataSQLChanges` (`UPDATE` and `DELETE`, linked by the Mac app only), `DevDataDrawings` (DevDraw drawings and queries, checked with DevDraw's own code) and `DevDataSamples` (test files). The apps are in `App/`, generated by XcodeGen.
 
 ```sh
 swift test

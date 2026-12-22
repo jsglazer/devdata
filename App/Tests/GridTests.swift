@@ -120,9 +120,9 @@ struct GridTests {
         let model = ViewerModel.testing()
         model.open(url)
         for _ in 0 ..< 2000 { if case .loading = model.state { try await Task.sleep(for: .milliseconds(5)) } }
-        guard case let .drawing(name, drawing) = model.state else { Issue.record("\(model.state)"); return }
-        #expect(name == "Plan.devdraw")
-        #expect(drawing.files.first?.queries.first?.devDrawText == "x SORT y")
+        guard case let .drawing(drawing) = model.state else { Issue.record("\(model.state)"); return }
+        #expect(drawing.name == "Plan.devdraw")
+        #expect(drawing.data.files.first?.queries.first?.devDrawText == "x SORT y")
         #if os(macOS)
             // For looking at: the list, and the version at the bottom right.
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 400), styleMask: [.titled], backing: .buffered, defer: false)

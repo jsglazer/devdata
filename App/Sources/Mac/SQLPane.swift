@@ -20,6 +20,7 @@
                     } else {
                         Button("Run") { model.run() }.keyboardShortcut(.return, modifiers: .command).help("Run the statement (⌘↩)")
                     }
+                    SavedQueriesMenu(model: model)
                     Toggle("NA is missing", isOn: Binding { !model.naIsText } set: { model.setNAIsText(!$0) })
                         .help("Whether NA counts as NULL in SQL. Remembered for this file.")
                     Text(model.problem ?? model.status)
@@ -31,6 +32,7 @@
                         .popover(isPresented: $showsHelp) { SQLHelp(names: model.names).devStyle(AppStyle.store, requested: nil) }
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
+                SavedQueriesNotice(queries: model.queries)
                 SQLTextView(text: $model.text, theme: theme).frame(height: 84)
                 Divider()
                 if let result = model.result {
@@ -42,6 +44,8 @@
             }
             .font(theme.uiFont)
             .background(theme.color("panel"))
+            .task { await model.queries.load() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await model.queries.load() } }
             .sheet(item: $model.preview) { ChangePreview(model: model, preview: $0).devStyle(AppStyle.store, requested: nil) }
         }
     }

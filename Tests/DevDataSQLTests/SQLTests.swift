@@ -110,6 +110,7 @@ struct RuleTests {
         #expect(try column("SELECT g FROM data GROUP BY g HAVING max(v) > 9 AND count(*) >= 4 AND count(*) < 10", table) == "a")
         #expect(try column("SELECT DISTINCT v FROM data WHERE v < 1", table) == "0.50")
         #expect(try column("SELECT v FROM data WHERE v IN (10, 0.5) ORDER BY rowid", table) == "10|0.50|0.5")
+        #expect(try column("SELECT v FROM data WHERE v IN (0.5, 10)", table) == "10|0.50|0.5", "In the order of the file")
         #expect(try column("SELECT v FROM data WHERE coalesce(v, 1) IN (1, 10.0) ORDER BY rowid", table) == "10|NULL|NULL")
         #expect(try column("SELECT v FROM data WHERE v BETWEEN 9 AND 10 ORDER BY 1", table) == "9|10")
         #expect(try column("SELECT max(v) OVER (PARTITION BY g) FROM data WHERE v < 'A' ORDER BY rowid", table) == "10|9|10|9")

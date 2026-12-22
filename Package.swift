@@ -28,12 +28,12 @@ let package = Package(
         .target(name: "DevDataFiles", dependencies: ["DevDataCore"]),
         // Generated test files with a fixed seed, for the scale tests and the scrolling test in the app.
         .target(name: "DevDataSamples"),
-        // The linked files and queries of DevDraw drawings. The only module that uses DevDraw's code.
-        .target(name: "DevDataDrawings", dependencies: ["DevDataCore", .product(name: "DevDrawCore", package: "dev-draw")]),
+        // The linked files and queries of DevDraw drawings: reading, editing, and SQL as a DevDraw query. The only module that uses DevDraw's code.
+        .target(name: "DevDataDrawings", dependencies: ["DevDataCore", "DevDataSQL", .product(name: "DevDrawCore", package: "dev-draw")]),
         .testTarget(name: "DevDataCoreTests", dependencies: ["DevDataCore"]),
         .testTarget(name: "DevDataSQLTests", dependencies: ["DevDataSQLChanges"]),
         .testTarget(name: "DevDataFilesTests", dependencies: ["DevDataFiles"]),
-        .testTarget(name: "DevDataDrawingsTests", dependencies: ["DevDataDrawings"]),
+        .testTarget(name: "DevDataDrawingsTests", dependencies: ["DevDataDrawings", .product(name: "DevDrawRender", package: "dev-draw")]),
         // Time and memory at 1 million rows. Runs only with DEVDATA_SCALE=1, in release mode.
         .testTarget(name: "DevDataScaleTests", dependencies: ["DevDataFiles", "DevDataSamples", "DevDataSQLChanges"]),
     ],

@@ -26,10 +26,10 @@
         @discardableResult
         func refresh() -> Bool {
             switch state {
-            case .shown:
-                guard let editor else { readAgain(after: nil); return true }
-                Task { await refresh(editor) }
-            case .drawing, .failed:
+            case .shown, .drawing:
+                guard let document else { return false }
+                Task { await refresh(document) }
+            case .failed:
                 guard url != nil else { return false }
                 readAgain(after: nil)
             default: return false
@@ -38,28 +38,27 @@
         }
 
         /// Unsaved changes are never given up for this.
-        func refresh(_ editor: FileEditor) async {
+        func refresh(_ editor: any OpenDocument) async {
             guard editor.finishTyping(), !editor.isSaving else { return }
             let file = editor.access.url
             do {
                 let disk = try await Task.detached(priority: .userInitiated) { try DiskFile(file).contents(memory: SystemMemory.memoryGuard) }.value
-                guard self.editor === editor else { return }
+                guard document === editor else { return }
                 if let disk, disk == editor.onDisk {
-                    // Changed values may match the filter now, or no longer.
-                    editor.applyFilter()
+                    editor.refreshed()
                 } else if disk == nil {
-                    editor.message = "“\(editor.name)” is no longer there. The table shows what was read before."
-                } else if editor.session.isDirty {
+                    editor.message = "“\(editor.name)” is no longer there. This window shows what was read before."
+                } else if editor.isDirty {
                     editor.message = "“\(editor.name)” was changed by another program, and you have changes that are not saved. "
                         + "Nothing was refreshed. Save to choose which version to keep, or undo your changes and refresh again."
                 } else {
                     await editor.release()
                     // Something may have been typed in the meantime.
-                    guard self.editor === editor, !editor.session.isDirty, !editor.isSaving else { return }
-                    readAgain(after: editor)
+                    guard document === editor, !editor.isDirty, !editor.isSaving else { return }
+                    readAgain(after: editor as? FileEditor, keepsUnsaved: false)
                 }
             } catch {
-                editor.message = (error as? OpenProblem)?.message ?? error.localizedDescription
+                editor.message = error.userMessage
             }
         }
     }

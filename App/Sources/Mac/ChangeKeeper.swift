@@ -4,7 +4,7 @@
     import Foundation
 
     /// Writes unsaved changes one after another, away from the main thread.
-    actor ChangeKeeper {
+    actor ChangeKeeper<Session: DocumentSession> {
         private let folder: RecoveryFolder
         private let base: [UInt8]
         private var hasBase: Bool
@@ -17,7 +17,7 @@
         }
 
         /// - Parameter session: nil if there is nothing unsaved.
-        func update(_ session: EditSession?) throws {
+        func update(_ session: Session?) throws {
             guard let session else {
                 if hasBase { try folder.remove(); hasBase = false }
                 return
