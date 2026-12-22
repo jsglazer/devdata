@@ -34,8 +34,45 @@
         func leave(_ model: ViewerModel) { if self.model === model { self.model = nil } }
     }
 
+    /// Files that the Finder or another app hands over. Each gets a window of its own, and an open file is never replaced.
+    @MainActor
+    final class IncomingFiles {
+        static let shared = IncomingFiles()
+
+        var makeWindow: () -> Void = {}
+        private var waiting: [URL] = []
+        private var isLaunched = false
+
+        func receive(_ urls: [URL]) {
+            for url in urls {
+                if let model = OpenWindows.model(showing: url), !model.isUnused {
+                    OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
+                } else if let model = OpenWindows.models.first(where: { $0.isUnused && OpenWindows.window(of: $0)?.isVisible == true }) {
+                    model.open(url)
+                    OpenWindows.window(of: model)?.makeKeyAndOrderFront(nil)
+                } else {
+                    waiting.append(url)
+                    if isLaunched { makeWindow() }
+                }
+            }
+            NSApp.activate()
+        }
+
+        /// Files can arrive before the app can make windows, and then SwiftUI makes none by itself.
+        func launched() {
+            isLaunched = true
+            for _ in waiting { makeWindow() }
+        }
+
+        /// A new window takes the file it was made for.
+        func openWaitingFile(in model: ViewerModel) { if model.isUnused, !waiting.isEmpty { model.open(waiting.removeFirst()) } }
+    }
+
     final class AppDelegate: NSObject, NSApplicationDelegate {
+        func application(_: NSApplication, open urls: [URL]) { IncomingFiles.shared.receive(urls) }
+
         func applicationDidFinishLaunching(_: Notification) {
+            IncomingFiles.shared.launched()
             Task.detached(priority: .background) {
                 let now = EditorSurroundings.app.now()
                 do { try EditorSurroundings.app.storage.removeBackups(before: now.addingTimeInterval(-FileSaver.backupLifetime)) } catch {

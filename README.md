@@ -2,7 +2,7 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.3 is milestone 2 of 6, plus a read-only list of the data in a DevDraw drawing. The Mac app edits and saves; the iPhone and iPad app shows files only.
+**Status:** in development. Version 1.0.4 is milestone 2 of 6, plus a read-only list of the data in a DevDraw drawing. The Mac app edits and saves; the iPhone and iPad app shows files only.
 
 ## What works now
 
@@ -12,6 +12,7 @@ A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and
 
 On the Mac also:
 
+- **Open from the Finder** or another app, with Open With or `open -a DevData file.csv`. A file that is open already comes to the front.
 - **Edit a value**: double-click it, or press Return on a selected row. Return and Tab accept, Option-Return makes a line break, Escape cancels. Nothing typed is "corrected". In JSON a number stays a number and text stays text.
 - **Add and delete rows** in CSV files, with the context menu, Option-Command-N or the Delete key.
 - **Undo and redo** every change, also after saving.

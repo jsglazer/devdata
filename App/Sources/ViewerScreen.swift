@@ -14,6 +14,8 @@ struct ViewerScreen: View {
 
     private static let types: [UTType] = [.commaSeparatedText, .json] + ["jsonc", "devdraw"].compactMap { UTType(filenameExtension: $0) }
 
+    static let windowID = "file"
+
     init(model: ViewerModel = ViewerModel()) { _model = State(initialValue: model) }
 
     var body: some View {
@@ -31,6 +33,7 @@ struct ViewerScreen: View {
             #endif
         }
         #if os(macOS)
+        .onAppear { IncomingFiles.shared.openWaitingFile(in: model) }
         .background(WindowLink(model: model, isEdited: model.editor?.session.isDirty == true))
         .sheet(item: $model.sheet) { sheet in
             if let editor = model.editor {

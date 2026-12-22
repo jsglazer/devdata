@@ -74,6 +74,14 @@ final class ViewerModel {
         /// Takes over a value that is still being typed first, so that it is in the list.
         func show(_ sheet: Sheet) { if editor?.finishTyping() == true { self.sheet = sheet } }
 
+        /// Whether another file can take this window without anything getting lost.
+        var isUnused: Bool {
+            switch state {
+            case .empty, .failed: true
+            default: false
+            }
+        }
+
         func open(_ url: URL, encoding: TextEncoding? = nil) {
             // Two windows with the same file would only get in each other's way.
             if let other = OpenWindows.model(showing: url), other !== self { OpenWindows.window(of: other)?.makeKeyAndOrderFront(nil); return }

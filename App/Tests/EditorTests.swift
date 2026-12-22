@@ -206,6 +206,44 @@
             #expect(try disk() == old && surroundings.storage.filesWithUnsavedChanges().isEmpty)
         }
 
+        /// Files from the Finder: into an unused window, never over an open file, and not twice.
+        @Test func filesFromTheFinderGetTheirOwnWindows() async throws {
+            let other = folder.appending(path: "other.csv")
+            try Data("q\n1\n".utf8).write(to: other)
+            func window(_ model: ViewerModel) -> NSWindow {
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.orderFront(nil)
+                OpenWindows.add(model, window)
+                return window
+            }
+            let incoming = IncomingFiles()
+            let first = ViewerModel(surroundings: surroundings, prompts: prompts), second = ViewerModel(surroundings: surroundings, prompts: prompts)
+            var windows: [NSWindow] = [], made = 0
+            defer { windows.forEach { $0.close() } }
+            incoming.makeWindow = { made += 1 }
+            // Before the launch is complete a file has to wait. The app's own window of this test run would take it otherwise.
+            for model in OpenWindows.models { OpenWindows.window(of: model)?.orderOut(nil) }
+            incoming.receive([file])
+            #expect(made == 0)
+            incoming.launched()
+            #expect(made == 1)
+            windows.append(window(first))
+            incoming.openWaitingFile(in: first)
+            // The second file arrives while the first is still loading.
+            incoming.receive([other])
+            #expect(made == 2)
+            windows.append(window(second))
+            incoming.openWaitingFile(in: second)
+            try await settle(first)
+            try await settle(second)
+            #expect(first.editor?.name == "data.csv" && second.editor?.name == "other.csv")
+            let editor = try #require(first.editor)
+            #expect(editor.set(editor.row(0), column: 0, to: "9"))
+            incoming.receive([file, other])
+            #expect(made == 2 && first.editor === editor && editor.session.isDirty && prompts.asked.isEmpty, "An open file is not read again")
+        }
+
         // MARK: Filter
 
         @Test func rowsKeepTheirNumbersInAFilteredTable() async throws {
