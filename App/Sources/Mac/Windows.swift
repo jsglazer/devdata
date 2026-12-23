@@ -116,34 +116,6 @@
         }
     }
 
-    /// The files opened last. macOS keeps the list, with the permission to open them again, and shows it in the Dock as well.
-    @MainActor @Observable
-    final class RecentFiles {
-        static let shared = RecentFiles()
-        /// Newest first. Read once and after each change, not whenever the menu is drawn.
-        private(set) var urls = NSDocumentController.shared.recentDocumentURLs
-
-        func add(_ url: URL) {
-            NSDocumentController.shared.noteNewRecentDocumentURL(url)
-            // The system's list changes a little later.
-            urls = Array(([url] + urls.filter { $0.path != url.path }).prefix(NSDocumentController.shared.maximumRecentDocumentCount))
-        }
-
-        func clear() {
-            NSDocumentController.shared.clearRecentDocuments(nil)
-            urls = []
-        }
-
-        /// File names, with the folder where two files have the same name.
-        static func titles(_ urls: [URL]) -> [String] {
-            let names = Dictionary(grouping: urls, by: \.lastPathComponent)
-            return urls.map { url in
-                let name = url.lastPathComponent
-                return names[name]?.count == 1 ? name : "\(name) — \(url.deletingLastPathComponent().path)"
-            }
-        }
-    }
-
     final class AppDelegate: NSObject, NSApplicationDelegate {
         func application(_: NSApplication, open urls: [URL]) { IncomingFiles.shared.receive(urls) }
 

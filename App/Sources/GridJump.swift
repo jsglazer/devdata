@@ -13,5 +13,7 @@ enum GridMetrics {
     static let columnWidth: CGFloat = 140
     static let numberWidth: CGFloat = 84
     static let padding: CGFloat = 6
+    /// The background of the header row: the second colour is a transparent tint over the first.
+    static let headerColors = ["panel", "accent-soft"]
     static func rowHeight(fontSize: CGFloat) -> CGFloat { (fontSize * 1.9).rounded(.up) }
 }

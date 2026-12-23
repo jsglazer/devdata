@@ -124,6 +124,7 @@
                 table.addTableColumn(column)
             }
             table.backgroundColor = theme.platformColor("bg")
+            table.styleHeader(theme)
             table.rowHeight = GridMetrics.rowHeight(fontSize: theme.size("ui-size"))
             table.style = .plain
             table.dataSource = context.coordinator
@@ -281,11 +282,16 @@
             Menu("Open Recent") {
                 ForEach(Array(zip(urls, RecentFiles.titles(urls))), id: \.0) { url, title in
                     // Like a file from the Finder: in a window of its own, never over an open file.
-                    Button(title) { IncomingFiles.shared.receive([url]) }
+                    Button(title) { open(url) }
                 }
                 Divider()
                 Button("Clear Menu") { RecentFiles.shared.clear() }.disabled(urls.isEmpty)
             }
+        }
+
+        private func open(_ url: URL) {
+            if let file = RecentFiles.shared.file(url) { IncomingFiles.shared.receive([file]); return }
+            IncomingFiles.shared.open { $0.fail("“\(url.lastPathComponent)” could not be found. It was in \(url.deletingLastPathComponent().path).") }
         }
     }
 
@@ -293,6 +299,9 @@
     /// So items with a shortcut are never disabled. They look at the front window when they are used, and beep if they have nothing to do.
     private struct FileItems: View {
         var body: some View {
+            // Replacing this group also removes the Close item of SwiftUI. Each tab is a window, so this closes one tab.
+            Button("Close") { (NSApp.keyWindow ?? NSApp.mainWindow)?.performClose(nil) }.keyboardShortcut("w")
+            Divider()
             ShortcutItem("Save") { model in model.document.map { document in Task { await document.save() } } != nil }.keyboardShortcut("s")
             ShortcutItem("Refresh") { $0.refresh() }.keyboardShortcut("r")
             ShortcutItem("Review Changes…") { model in

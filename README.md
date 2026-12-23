@@ -2,7 +2,7 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.9 is milestone 5 of 6. The Mac app edits and saves; the iPhone and iPad app shows files only.
+**Status:** in development. Version 1.0.10 is milestone 5 of 6. The Mac app edits and saves; the iPhone and iPad app shows files only.
 
 ## What works now
 
@@ -12,7 +12,7 @@ A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and
 
 On the Mac also:
 
-- **Open from the Finder** or another app, with Open With or `open -a DevData file.csv`. Each file opens in a new tab, and a file that is open already comes to the front. **File > Open Recent** lists the last files.
+- **Open from the Finder** or another app, with Open With or `open -a DevData file.csv`. Each file opens in a new tab, and a file that is open already comes to the front. **File > Open Recent** lists the last 20 files, also after a restart. Command-W closes the current tab.
 - **Refresh** (Command-R) reads the file again if another program changed it. The filter and the SQL pane stay. If you have unsaved changes, nothing is replaced.
 - **Edit a value**: double-click it, or press Return on a selected row. Return and Tab accept, Option-Return makes a line break, Escape cancels. Nothing typed is "corrected". In JSON a number stays a number and text stays text. A `null` or missing value gets the type of the other values in its column.
 - **Delete rows** with the context menu or the Delete key. A deleted JSON row takes along the comments on its line and directly above it. **Add rows** with Option-Command-N. A new JSON row has the names of the row it is added below, each `null` until you fill it in.

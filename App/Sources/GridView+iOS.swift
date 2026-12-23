@@ -34,10 +34,15 @@
         var width: CGFloat { GridMetrics.numberWidth + CGFloat(columns.count) * GridMetrics.columnWidth }
 
         /// Draws one line of the table: the visible columns, and on top of them the row number, which does not scroll sideways.
-        func draw(number: String, offset: CGFloat, in bounds: CGRect, background: String, text: (Int) -> String?) {
+        func draw(number: String, offset: CGFloat, in bounds: CGRect, isHeader: Bool = false, text: (Int) -> String?) {
             guard let context = UIGraphicsGetCurrentContext() else { return }
-            context.setFillColor(theme.platformColor(background).cgColor)
-            context.fill(bounds)
+            func fill(_ rect: CGRect, _ colors: [String]) {
+                for color in isHeader ? GridMetrics.headerColors : colors {
+                    context.setFillColor(theme.platformColor(color).cgColor)
+                    context.fill(rect)
+                }
+            }
+            fill(bounds, ["bg"])
             let first = max(0, Int(offset / GridMetrics.columnWidth))
             var x = GridMetrics.numberWidth + CGFloat(first) * GridMetrics.columnWidth - offset
             for column in first ..< max(first, columns.count) where x < bounds.width {
@@ -45,8 +50,7 @@
                 line(CGRect(x: x + GridMetrics.columnWidth - 0.5, y: 0, width: 0.5, height: bounds.height), context)
                 x += GridMetrics.columnWidth
             }
-            context.setFillColor(theme.platformColor("panel").cgColor)
-            context.fill(CGRect(x: 0, y: 0, width: GridMetrics.numberWidth, height: bounds.height))
+            fill(CGRect(x: 0, y: 0, width: GridMetrics.numberWidth, height: bounds.height), ["panel"])
             drawText(number, x: 0, width: GridMetrics.numberWidth, height: bounds.height, color: "muted")
             line(CGRect(x: 0, y: bounds.height - 0.5, width: bounds.width, height: 0.5), context)
         }
@@ -208,7 +212,7 @@
         }
 
         override func draw(_: CGRect) {
-            content?.draw(number: String(row + 1), offset: offset, in: bounds, background: "bg") { content?.file.preview(row: row, column: $0) }
+            content?.draw(number: String(row + 1), offset: offset, in: bounds) { content?.file.preview(row: row, column: $0) }
         }
     }
 
@@ -224,7 +228,7 @@
         @available(*, unavailable) required init?(coder _: NSCoder) { nil }
 
         override func draw(_: CGRect) {
-            content?.draw(number: "#", offset: offset, in: bounds, background: "panel") { content?.columns[$0] }
+            content?.draw(number: "#", offset: offset, in: bounds, isHeader: true) { content?.columns[$0] }
         }
     }
 #endif

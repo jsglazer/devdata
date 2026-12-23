@@ -245,6 +245,7 @@
                     }
                 }
                 table.backgroundColor = theme.platformColor("bg")
+                table.styleHeader(theme)
                 table.gridColor = theme.platformColor("border")
                 table.rowHeight = GridMetrics.rowHeight(fontSize: theme.size("ui-size"))
                 table.reloadData()

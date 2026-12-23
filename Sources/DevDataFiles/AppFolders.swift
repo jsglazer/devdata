@@ -19,6 +19,8 @@ public struct AppFolders: Sendable {
     public var queries: URL { root.appending(path: "Saved Queries") }
     /// The folders that the user has given access to.
     public var allowedFolders: URL { root.appending(path: "Allowed Folders.plist") }
+    /// The files opened last.
+    public var recentFiles: URL { root.appending(path: "Recent Files.plist") }
 
     /// What the user chose for a file. The file itself never says so.
     public func settings(of file: URL) throws -> FileSettings {
