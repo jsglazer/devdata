@@ -1,8 +1,12 @@
 # DevData
 
+[![GitHub release](https://img.shields.io/github/v/release/jsglazer/devdata?logo=github)](https://github.com/jsglazer/devdata/releases) [![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/jsglazer/devdata/blob/main/LICENSE) [![Made with Claude](https://img.shields.io/badge/Made_with-Claude-D97756?logo=anthropic)](https://claude.ai)
+
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
 **Status:** in development. Version 1.0.10 is milestone 5 of 6. The Mac app edits and saves; the iPhone and iPad app shows files only.
+
+**Download:** the Mac app is on the [releases page](https://github.com/jsglazer/devdata/releases). The iPhone and iPad app has to be built from source, see [Build](#build).
 
 ## What works now
 
