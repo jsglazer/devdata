@@ -21,6 +21,9 @@ struct DevDataApp: App {
         #endif
         WindowGroup(id: ViewerScreen.windowID) {
             ViewerScreen().devStyle(AppStyle.store, requested: nil)
+            #if os(iOS)
+                .task { EditorSurroundings.app.removeOldBackups() }
+            #endif
         }
         #if os(macOS)
         .commands { EditorCommands() }

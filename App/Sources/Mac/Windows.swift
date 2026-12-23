@@ -2,7 +2,6 @@
     import AppKit
     import DevDataCore
     import DevDataFiles
-    import os
     import SwiftUI
 
     /// The open windows, for questions before the app quits and for finding a file that is open already.
@@ -121,13 +120,7 @@
 
         func applicationDidFinishLaunching(_: Notification) {
             IncomingFiles.shared.launched()
-            let storage = EditorSurroundings.app.storage, now = EditorSurroundings.app.now()
-            Task.detached(priority: .background) {
-                do { try storage.removeBackups(before: now.addingTimeInterval(-FileSaver.backupLifetime)) } catch {
-                    // They only take up space, and the next start tries again.
-                    Logger(subsystem: "com.jsglazer.devdata", category: "backups").error("Old backups were not removed: \(error)")
-                }
-            }
+            EditorSurroundings.app.removeOldBackups()
         }
 
         /// Asks about each file with unsaved changes. Nothing is given up before every question is answered.

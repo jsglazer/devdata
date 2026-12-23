@@ -2,12 +2,12 @@ import DevDataDrawings
 import DevStyleKit
 import SwiftUI
 
-/// What can be done with a drawing apart from looking at it. Only the Mac app has this.
+/// What can be done with a drawing apart from looking at it.
 struct DrawingActions {
     let openFile: (DrawingData.LinkedFile) -> Void
-    /// Without a query it makes a new one.
-    let edit: (DrawingData.LinkedFile, DrawingData.Query?) -> Void
-    let remove: (DrawingData.LinkedFile, DrawingData.Query) -> Void
+    /// Without a query it makes a new one. Only the Mac app can edit and remove.
+    var edit: ((DrawingData.LinkedFile, DrawingData.Query?) -> Void)?
+    var remove: ((DrawingData.LinkedFile, DrawingData.Query) -> Void)?
 }
 
 /// Lists the linked files of a drawing and their queries, each with a button that copies the query for use in DevDraw.
@@ -26,8 +26,8 @@ struct DrawingDataView: View {
                     ForEach(file.queries) { query in
                         QueryRow(
                             query: query,
-                            edit: actions.map { actions in { actions.edit(file, query) } },
-                            remove: actions.map { actions in { actions.remove(file, query) } },
+                            edit: actions?.edit.map { edit in { edit(file, query) } },
+                            remove: actions?.remove.map { remove in { remove(file, query) } },
                         )
                     }
                 } header: {
@@ -39,7 +39,7 @@ struct DrawingDataView: View {
                         Spacer()
                         if let actions {
                             Button("Open File") { actions.openFile(file) }
-                            Button("New Query…") { actions.edit(file, nil) }
+                            if let edit = actions.edit { Button("New Query…") { edit(file, nil) } }
                         }
                     }
                     .textCase(nil)

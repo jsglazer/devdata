@@ -32,16 +32,18 @@ struct PreparedSQL {
         "replace", "rtrim", "strftime", "string_agg", "substr", "substring", "time", "timediff", "trim", "upper",
     ]
 
-    init(_ sql: String, isJSON: Bool) throws(SQLProblem) {
+    /// - Parameter onlyReads: whether only SELECT is possible, for the messages. The authorizer is what refuses everything else.
+    init(_ sql: String, isJSON: Bool, onlyReads: Bool) throws(SQLProblem) {
         var tokens = try SQLToken.all(in: sql)
         if let end = tokens.firstIndex(where: { $0.kind == .sign && $0.text == ";" }) {
             guard tokens[end...].allSatisfy({ $0.text == ";" })
             else { throw SQLProblem("Only one statement can run at a time. There is more after the first “;”.") }
             tokens.removeSubrange(end...)
         }
-        guard let first = tokens.first else { throw SQLProblem("Type a SELECT, UPDATE or DELETE statement.") }
+        guard let first = tokens.first else { throw SQLProblem(onlyReads ? "Type a SELECT statement." : "Type a SELECT, UPDATE or DELETE statement.") }
         guard first.kind == .word, let verb = Verb(rawValue: first.upper) else {
-            throw SQLProblem("Only SELECT, UPDATE and DELETE can be used here, not \(first.text).")
+            throw SQLProblem(onlyReads ? "Only SELECT can be used here, not \(first.text)." :
+                "Only SELECT, UPDATE and DELETE can be used here, not \(first.text).")
         }
         self.verb = verb
         plain = tokens.map { ($0.followsSpace ? " " : "") + $0.text }.joined()

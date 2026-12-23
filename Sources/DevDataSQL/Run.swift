@@ -68,7 +68,7 @@ package final class Run {
 
     /// - Returns: the rows found, and whether the statement was an UPDATE or DELETE, which finds none.
     package func run(_ sql: String) throws -> (result: QueryResult, isChange: Bool) {
-        let prepared = try PreparedSQL(sql, isJSON: isJSON)
+        let prepared = try PreparedSQL(sql, isJSON: isJSON, onlyReads: receiver == nil)
         try Task.checkCancellation()
         defer { close() }
         try open()

@@ -9,12 +9,8 @@ import Testing
 extension ViewerModel {
     /// Does not touch the app's own folders or the list of recent files.
     static func testing() -> ViewerModel {
-        #if os(macOS)
-            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            return ViewerModel(surroundings: .init(storage: AppFolders(folder), now: { Date(timeIntervalSince1970: 0) }))
-        #else
-            return ViewerModel()
-        #endif
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        return ViewerModel(surroundings: .init(storage: AppFolders(folder), now: { Date(timeIntervalSince1970: 0) }), prompts: TestPrompts())
     }
 }
 
@@ -65,16 +61,16 @@ struct GridTests {
     #else
         @Test func everyVisibleRowIsRight() throws {
             let file = try Self.file.get()
-            let view = GridScrollView()
+            let rows = GridRows(FileEditor(testing: file)), view = GridScrollView()
             let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
             window.addSubview(view)
             view.frame = window.bounds
             window.isHidden = false
-            view.show(file, theme: theme, jump: nil)
+            view.show(rows, theme: theme)
             for stop in stops {
-                view.show(file, theme: theme, jump: GridJump(row: stop))
+                view.show(rows, theme: theme, jumps: [GridJump(row: stop)])
                 view.layoutIfNeeded()
                 view.rows.layoutIfNeeded()
                 let cells = view.rows.visibleCells.compactMap { $0 as? RowCell }
@@ -102,8 +98,8 @@ struct GridTests {
         #else
             let view = GridScrollView()
             view.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
-            try view.show(Self.file.get(), theme: theme, jump: GridJump(row: 999_999))
-            view.show(small, theme: theme, jump: nil)
+            try view.show(GridRows(FileEditor(testing: Self.file.get())), theme: theme, jumps: [GridJump(row: 999_999)])
+            view.show(GridRows(FileEditor(testing: small)), theme: theme)
             view.layoutIfNeeded()
             #expect(view.rows.contentOffset == .zero)
             #expect(view.rows.numberOfItems(inSection: 0) == 1)

@@ -4,12 +4,6 @@
     import DevStyleKit
     import SwiftUI
 
-    /// A request to show and select a value of the tree.
-    struct TreeJump: Equatable {
-        let id = UUID()
-        let node: TreeNode
-    }
-
     /// The JSON tree on the Mac. Like the table, it asks only for the lines on screen.
     /// `NSOutlineView` is not used, because it makes an entry for every row of a list as soon as the list is opened.
     struct TreeView: NSViewRepresentable {
@@ -318,10 +312,5 @@
         }
 
         @objc private func toggle() { onToggle() }
-    }
-
-    extension FileEditor {
-        /// Changes one value of the tree. Returns false if the text was refused; the user is told why.
-        func set(_ node: TreeNode, to text: String) -> Bool { change { try $0.set(node, to: text) } != nil }
     }
 #endif

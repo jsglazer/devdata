@@ -5,14 +5,19 @@ import Foundation
 /// Where the app keeps its own files for each data file: earlier versions, unsaved changes, and copies after a conflict.
 public struct AppFolders: Sendable {
     private let root: URL
+    private let copies: URL
 
-    public init(_ root: URL) { self.root = root }
+    /// - Parameter conflictCopies: where the user can find a copy that cannot be beside its file. Without one it is a folder like the others.
+    public init(_ root: URL, conflictCopies: URL? = nil) {
+        self.root = root
+        copies = conflictCopies ?? root.appending(path: "Conflict Copies")
+    }
 
     public func backups(of file: URL) -> BackupFolder { BackupFolder(root.appending(path: "Backups").appending(path: Self.key(file))) }
     public func recovery(of file: URL) -> RecoveryFolder { RecoveryFolder(recoveries.appending(path: Self.key(file)), file: file) }
 
     public func conflictCopies(of file: URL) -> ConflictCopyFolders {
-        ConflictCopyFolders([file.resolvingSymlinksInPath().deletingLastPathComponent(), root.appending(path: "Conflict Copies")])
+        ConflictCopyFolders([file.resolvingSymlinksInPath().deletingLastPathComponent(), copies])
     }
 
     /// The copy of all saved queries on this device.

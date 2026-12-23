@@ -4,7 +4,7 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.10 is milestone 5 of 6. The Mac app edits and saves; the iPhone and iPad app shows files only.
+**Status:** in development. Version 1.0.11 has all six planned milestones. The Mac app does everything below; the iPhone and iPad app shows, filters and queries files and changes one value at a time.
 
 **Download:** the Mac app is on the [releases page](https://github.com/jsglazer/devdata/releases). The iPhone and iPad app has to be built from source, see [Build](#build).
 
@@ -13,6 +13,16 @@ A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and
 - **Open** CSV (comma or semicolon), JSON and JSONC files, in UTF-8, UTF-16, Windows-1252 or Latin-1. If the encoding is unclear, DevData asks. A malformed file is refused with the line number, never repaired.
 - **Scroll** tables of up to 1 million rows. **Test Files** in the toolbar makes one to try.
 - **DevDraw drawings**: open a `.devdraw` file to list its linked data files, their queries and the stored results. **Copy as DevDraw Query** copies a query, ready to paste into another drawing.
+
+On iPhone and iPad also:
+
+- **Table, Tree and SQL** are three pages of the open file. The tree shows every value of a JSON or JSONC file; tap an object or list to open and close it.
+- **Change one value**: tap it, type, and press Done. A value that does not fit, such as text in place of a number, is refused with the reason. Nothing typed is "corrected". Rows cannot be added or deleted, and there is no `UPDATE` or `DELETE` in the app.
+- **Save, Undo, Review Changes, Restore Previous Version and Refresh** work as on the Mac. Unsaved changes are kept if the system ends the app, and the start screen offers them again.
+- **SQL**: `SELECT`, typed or saved. Saved queries are the same on all devices.
+- **Filter** with a regular expression, in all columns or one.
+- **Drawings** are listed but cannot be changed. **Open File** opens a linked file.
+- **Edit in DevData** links open the file here, see [Docs/LINKS.md](Docs/LINKS.md).
 
 On the Mac also:
 
@@ -32,10 +42,6 @@ On the Mac also:
 - **Restore Previous Version** brings back any version of the last 30 days.
 - **After a crash** DevData offers the unsaved changes when you open the file again.
 
-## Planned
-
-Saved queries, links and one-cell edits on iPhone and iPad.
-
 ## SQL
 
 - The table is called `data`. Lists inside one JSON file are tables with their own names and can be joined. `rowid` is the row number. The help button in the pane lists all names.
@@ -44,11 +50,11 @@ Saved queries, links and one-cell edits on iPhone and iPad.
 - A statement works on all rows, also those that the filter hides, and on your unsaved changes.
 - In JSON the preview marks every value that would get another type, such as number → text.
 - Only one `SELECT`, `UPDATE` or `DELETE` at a time. Everything else is refused, and a statement that runs too long can be stopped.
-- The iPhone and iPad app has no SQL yet, and will only get `SELECT`.
+- The iPhone and iPad app has `SELECT` only. The code for `UPDATE` and `DELETE` is not part of it.
 
 ## Saved queries
 
-- Each data file has its own small file with queries, in DevData's folder in iCloud. Without iCloud the queries stay on the Mac and go to iCloud when it is back.
+- Each data file has its own small file with queries, in DevData's folder in iCloud. Without iCloud the queries stay on the device and go to iCloud when it is back.
 - If two devices change the same query, both versions are kept. One of them gets the name "name (2)".
 - DevData finds the queries of a file by its place, its name and its columns, so they are still there after a rename or a move. It attaches them by itself only if exactly one set fits. Otherwise it asks. **Queries > Use Queries of Another File** attaches a set by hand.
 - Queries are never deleted because a file was not found.
@@ -62,7 +68,7 @@ Saved queries, links and one-cell edits on iPhone and iPad.
 ## How saving works
 
 1. The new content is the original bytes with only the edited values and rows replaced. A new row gets the line ending of the row before it. It is read again and checked.
-2. If the file on disk is no longer the one that was opened, nothing is written and you choose which version to keep. The other one is kept as a copy.
+2. If the file on disk is no longer the one that was opened, nothing is written and you choose which version to keep. The other one is kept as a copy, beside the file if DevData may write there. Otherwise it is in DevData's own folder, on iPhone and iPad in the Files app under On My iPhone > DevData > Conflict Copies.
 3. The previous version is backed up for 30 days. Without a backup there is no save.
 4. The new file is written completely beside the old one, read back, and only then put in its place.
 
@@ -71,7 +77,7 @@ Saved queries, links and one-cell edits on iPhone and iPad.
 - A `.json` file with comments or trailing commas is refused; rename it to `.jsonc`.
 - JSON is shown as a table only if it is a list of objects, or has one directly inside its outer object. The table shows the first such list, and rows can be added only there.
 - Names cannot be changed, added or removed, and objects and lists cannot be typed in. Comments are kept but not shown.
-- The iPhone and iPad app has no tree yet.
+- Previous versions are kept on the device that saved the file.
 - Files are linked to a drawing in DevDraw, not here.
 - macOS 15, iOS 18 or later.
 
