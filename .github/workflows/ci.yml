@@ -16,5 +16,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: swift build
+      # Stops a hanging run after five minutes and shows what each thread was doing.
       - name: Test
-        run: swift test
+        timeout-minutes: 15
+        run: |
+          swift test &
+          tests=$!
+          (
+            sleep 300
+            echo "::error::The tests hang. What their threads are doing:"
+            for pid in $(pgrep -f 'xctest|swiftpm-testing-helper'); do sample "$pid" 3 -mayDie 2>/dev/null | head -400; done
+            pkill -9 -f 'xctest|swiftpm-testing-helper'
+          ) &
+          guard=$!
+          status=0
+          wait "$tests" || status=$?
+          kill "$guard" 2>/dev/null || true
+          exit "$status"

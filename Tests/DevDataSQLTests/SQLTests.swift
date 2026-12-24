@@ -207,12 +207,17 @@ struct SafetyTests {
     ])
     func endlessStatementsCanBeCancelled(sql: String) async throws {
         let session = try EditSession(file("a\n" + (0 ..< 3000).map { "\($0)\n" }.joined()))
-        let task = Task.detached { try SQLStatement.run(sql, on: session.snapshot, naIsText: false, memory: .unlimited) }
+        let task = Task.detached {
+            let start = ContinuousClock.now
+            let result = Result { _ = try SQLStatement.run(sql, on: session.snapshot, naIsText: false, memory: .unlimited) }
+            return (result, ContinuousClock.now - start)
+        }
         // Cancelled from a thread of its own: on a Mac with few cores these statements hold every thread that tasks run on.
-        let start = ContinuousClock.now
         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) { task.cancel() }
-        await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(ContinuousClock.now - start < .seconds(5))
+        let (result, ended) = await task.value
+        #expect(throws: CancellationError.self) { try result.get() }
+        // Measured inside the task, so waiting for a free thread does not count.
+        #expect(ended < .seconds(5))
     }
 
     @Test func aStatementStopsBeforeMemoryRunsOut() throws {
