@@ -1,4 +1,5 @@
 @testable import DevDataCore
+import Dispatch
 import Testing
 
 struct RowFilterTests {
@@ -64,8 +65,8 @@ struct RowFilterTests {
     @Test(.timeLimit(.minutes(1))) func aSlowExpressionCanBeCancelled() async throws {
         let file = try EditedFile(open("a\n" + String(repeating: "a", count: 200) + "b\n", .csv))
         let task = Task.detached { try await RowFilter(pattern: "(a+)+$").positions(in: file) }
-        try await Task.sleep(for: .milliseconds(50))
-        task.cancel()
+        // Cancelled from a thread of its own: on a Mac with few cores the search can hold every thread that tasks run on.
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) { task.cancel() }
         await #expect(throws: CancellationError.self) { try await task.value }
     }
 }

@@ -208,9 +208,9 @@ struct SafetyTests {
     func endlessStatementsCanBeCancelled(sql: String) async throws {
         let session = try EditSession(file("a\n" + (0 ..< 3000).map { "\($0)\n" }.joined()))
         let task = Task.detached { try SQLStatement.run(sql, on: session.snapshot, naIsText: false, memory: .unlimited) }
-        try await Task.sleep(for: .milliseconds(150))
+        // Cancelled from a thread of its own: on a Mac with few cores these statements hold every thread that tasks run on.
         let start = ContinuousClock.now
-        task.cancel()
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) { task.cancel() }
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(ContinuousClock.now - start < .seconds(5))
     }
