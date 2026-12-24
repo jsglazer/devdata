@@ -212,8 +212,8 @@ struct SafetyTests {
             let result = Result { _ = try SQLStatement.run(sql, on: session.snapshot, naIsText: false, memory: .unlimited) }
             return (result, ContinuousClock.now - start)
         }
-        // Cancelled from a thread of its own: on a Mac with few cores these statements hold every thread that tasks run on.
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) { task.cancel() }
+        // Cancelled from a real thread: on GitHub's Mac these statements ran on without a cancel from a task or a dispatch queue.
+        Thread.detachNewThread { Thread.sleep(forTimeInterval: 0.15); task.cancel() }
         let (result, ended) = await task.value
         #expect(throws: CancellationError.self) { try result.get() }
         // Measured inside the task, so waiting for a free thread does not count.
