@@ -23,9 +23,10 @@ jobs:
           swift test &
           tests=$!
           (
+            set +e
             sleep 300
             echo "::error::The tests hang. What their threads are doing:"
-            for pid in $(pgrep -f 'xctest|swiftpm-testing-helper'); do sample "$pid" 3 -mayDie 2>/dev/null | head -400; done
+            for pid in $(pgrep -f 'xctest|swiftpm-testing-helper'); do sample "$pid" 3 -mayDie -file hang.txt >/dev/null 2>&1; grep -E 'footprint|Thread_' hang.txt; grep -E '[A-Za-z]Tests\.' hang.txt | cut -c1-200 | head -200; done
             pkill -9 -f 'xctest|swiftpm-testing-helper'
           ) &
           guard=$!
