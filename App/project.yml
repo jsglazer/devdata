@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: 1.0.11
+    MARKETING_VERSION: 1.0.12
     CURRENT_PROJECT_VERSION: 1
     DEVELOPMENT_TEAM: PWGXN26URQ
     CODE_SIGN_STYLE: Automatic
@@ -20,7 +20,7 @@ packages:
     path: ..
   DevStyleKit:
     url: https://github.com/jsglazer/devstyle
-    exactVersion: 1.0.7
+    exactVersion: 1.0.10
 targetTemplates:
   App:
     type: application

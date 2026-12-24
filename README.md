@@ -69,7 +69,7 @@ On the Mac also:
 
 1. The new content is the original bytes with only the edited values and rows replaced. A new row gets the line ending of the row before it. It is read again and checked.
 2. If the file on disk is no longer the one that was opened, nothing is written and you choose which version to keep. The other one is kept as a copy, beside the file if DevData may write there. Otherwise it is in DevData's own folder, on iPhone and iPad in the Files app under On My iPhone > DevData > Conflict Copies.
-3. The previous version is backed up for 30 days. Without a backup there is no save.
+3. The previous version is backed up for 30 days. The backups of one file take up at most 2 GB; beyond that the oldest go first, but the newest always stays. Without a backup there is no save.
 4. The new file is written completely beside the old one, read back, and only then put in its place.
 
 ## Limits

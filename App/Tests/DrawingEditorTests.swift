@@ -164,6 +164,18 @@
             #expect(try !access().reaches(folder.appending(path: "database/c.csv")), "A longer name is another folder")
         }
 
+        @Test func aDamagedListIsSetAsideAndAskedForAgain() async throws {
+            let data = folder.appending(path: "data"), damaged = Data("not a list".utf8), app = list.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+            try damaged.write(to: list)
+            prompts.chosenFolder = data
+            try await access().reach(data.appending(path: "a.csv"), asking: prompts)
+            try await access().reach(data.appending(path: "a.csv"), asking: prompts)
+            #expect(prompts.asked == ["folder of a.csv"])
+            let aside = try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.contains("damaged") }
+            #expect(try aside.map { try Data(contentsOf: $0) } == [damaged])
+        }
+
         @Test func anotherFolderOrNoneIsAProblem() async {
             let file = folder.appending(path: "data/a.csv"), access = access()
             await #expect(throws: FolderAccess.Problem.self) { try await access.reach(file, asking: prompts) }

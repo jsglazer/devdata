@@ -24,9 +24,16 @@ private enum StampedName {
 
 /// The versions before each save. Give it a folder in the app's own storage, one per data file.
 public struct BackupFolder: BackupStore {
-    private let folder: URL
+    /// How much the backups of one data file may take up together.
+    public static let standardLimit = 2_000_000_000
 
-    public init(_ folder: URL) { self.folder = folder }
+    private let folder: URL
+    private let limit: Int
+
+    public init(_ folder: URL, limit: Int = Self.standardLimit) {
+        self.folder = folder
+        self.limit = limit
+    }
 
     public func add(_ bytes: [UInt8], of file: String, at date: Date) throws {
         _ = try StampedName.create(bytes, in: folder) { attempt in
@@ -55,11 +62,18 @@ public struct BackupFolder: BackupStore {
         return bytes
     }
 
+    /// Removes those that are too old, and then the oldest ones beyond the size limit. The newest that is not too old always stays.
     /// Removes only files whose names this type made.
     public func removeBackups(before date: Date) throws {
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             guard let made = StampedName.date(name), made < date else { continue }
             try FileManager.default.removeItem(at: folder.appending(path: name))
+        }
+        var total = 0, isFull = false
+        for (index, version) in try versions().enumerated() {
+            total += version.size
+            if index > 0, total > limit { isFull = true }
+            if isFull { try FileManager.default.removeItem(at: version.id) }
         }
     }
 }

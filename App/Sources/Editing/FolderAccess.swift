@@ -82,7 +82,14 @@ final class FolderAccess {
 
     private func items() throws -> [Item] {
         guard FileManager.default.fileExists(atPath: list.path) else { return [] }
-        return try PropertyListDecoder().decode([Item].self, from: Data(contentsOf: list))
+        let data = try Data(contentsOf: list)
+        do { return try PropertyListDecoder().decode([Item].self, from: data) } catch {
+            // A damaged list is set aside, so that the folders are asked for again.
+            let name = list.deletingPathExtension().lastPathComponent
+            let aside = list.deletingLastPathComponent().appending(path: "\(name) (damaged \(UUID().uuidString)).\(list.pathExtension)")
+            try FileManager.default.moveItem(at: list, to: aside)
+            return []
+        }
     }
 
     private func keep(_ folder: URL) throws {

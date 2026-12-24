@@ -123,6 +123,22 @@ final class DiskTests {
         #expect(try versions.map(folder.contents) == [new, old])
     }
 
+    @Test func theOldestBackupsMakeRoom() throws {
+        func dates(limit: Int) throws -> [Date] {
+            let folder = BackupFolder(backups, limit: limit)
+            try folder.removeBackups(before: now)
+            return try folder.versions().map(\.date)
+        }
+        let times = (0 ..< 4).map { now.addingTimeInterval(Double($0) * 60) }
+        for time in times { try BackupFolder(backups).add(old, of: "data.csv", at: time) }
+        let other = backups.appending(path: "notes.txt")
+        try Data(count: 100).write(to: other)
+        #expect(try dates(limit: 48) == times.reversed())
+        #expect(try dates(limit: 47) == times.suffix(3).reversed())
+        #expect(try dates(limit: 1) == [times[3]], "The newest stays, however large it is")
+        #expect(FileManager.default.fileExists(atPath: other.path))
+    }
+
     @Test func storageKeepsFilesWithTheSameNameApart() throws {
         let storage = AppFolders(folder.appending(path: "App")), other = folder.appending(path: "other/data.csv")
         try storage.backups(of: file).add(old, of: "data.csv", at: now)
