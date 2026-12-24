@@ -1,6 +1,6 @@
 # DevData
 
-[![GitHub release](https://img.shields.io/github/v/release/jsglazer/devdata?logo=github)](https://github.com/jsglazer/devdata/releases) [![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/jsglazer/devdata/blob/main/LICENSE) [![Made with Claude](https://img.shields.io/badge/Made_with-Claude-D97756?logo=anthropic)](https://claude.ai)
+[![GitHub release](https://img.shields.io/github/v/release/jsglazer/devdata?logo=github)](https://github.com/jsglazer/devdata/releases) [![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/jsglazer/devdata/blob/main/LICENSE) [![Made with Claude](https://img.shields.io/badge/Made_with-Claude-D97756?logo=anthropic)](https://claude.ai) [![CI](https://github.com/jsglazer/devdata/actions/workflows/ci.yml/badge.svg)](https://github.com/jsglazer/devdata/actions/workflows/ci.yml) [![CodeQL](https://github.com/jsglazer/devdata/actions/workflows/codeql.yml/badge.svg)](https://github.com/jsglazer/devdata/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jsglazer/devdata/badge)](https://securityscorecards.dev/viewer/?uri=github.com/jsglazer/devdata)
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
