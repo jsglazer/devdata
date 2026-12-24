@@ -275,9 +275,9 @@ private extension JSONDocument {
         }
         // DevDraw keeps the values in the order of their names.
         let next = values.flatMap { children($0).first { self.name($0).map { name.utf8.lexicographicallyPrecedes($0.utf8) } == true } }
-        let member = Self.literal(name) + ": " + Self.literal(result)
-        if let next, let values { return bytes(with: [inserting(member, into: values, before: next)]) }
-        return bytes(with: [adding(member, to: "values", brackets: ("{", "}"), of: link, before: nil)])
+        let entry = Self.literal(name) + ": " + Self.literal(result)
+        if let next, let values { return bytes(with: [inserting(entry, into: values, before: next)]) }
+        return bytes(with: [adding(entry, to: "values", brackets: ("{", "}"), of: link, before: nil)])
     }
 
     /// Puts something at the end of a list or object of a link, and makes that first if it is missing. The lines are broken as DevDraw does it.
