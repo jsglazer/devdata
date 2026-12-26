@@ -238,13 +238,42 @@
             return await panel.begin() == .OK ? panel.url : nil
         }
 
-        private func ask(_ title: String, _ details: String, _ buttons: [String], destructive: Int? = nil) async -> Int {
+        func columnName() async -> String? {
+            let field = NameField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
+            let details = "The name goes into the first line of the file, exactly as you type it."
+            return await ask("Name of the new column", details, ["Insert", "Cancel"], field: field) == 0 ? field.stringValue : nil
+        }
+
+        private func ask(_ title: String, _ details: String, _ buttons: [String], destructive: Int? = nil, field: NameField? = nil) async -> Int {
             let alert = NSAlert()
             alert.messageText = title
             alert.informativeText = details
             for (index, button) in buttons.enumerated() { alert.addButton(withTitle: button).hasDestructiveAction = index == destructive }
+            if let field {
+                alert.accessoryView = field
+                alert.window.initialFirstResponder = field
+                field.button = alert.buttons.first
+            }
             let answer = if let window = NSApp.keyWindow ?? NSApp.mainWindow { await alert.beginSheetModal(for: window) } else { alert.runModal() }
             return max(0, min(buttons.count - 1, answer.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue))
         }
+    }
+
+    /// A name in a question. Its button works only when there is one.
+    final class NameField: NSTextField {
+        weak var button: NSButton? { didSet { update() } }
+
+        override func becomeFirstResponder() -> Bool {
+            let isFirst = super.becomeFirstResponder()
+            (currentEditor() as? NSTextView)?.typesExactly()
+            return isFirst
+        }
+
+        override func textDidChange(_ notification: Notification) {
+            super.textDidChange(notification)
+            update()
+        }
+
+        private func update() { button?.isEnabled = !stringValue.allSatisfy(\.isWhitespace) }
     }
 #endif

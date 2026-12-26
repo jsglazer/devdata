@@ -6,6 +6,8 @@ public enum EditProblem: Error, Equatable, Sendable {
     case isContainer
     case isMissing
     case rowsAreFixed
+    case columnsAreFixed
+    case lastColumn
     /// A result of SQL that no file can hold, such as an infinite number.
     case notStorable(String)
 
@@ -17,6 +19,8 @@ public enum EditProblem: Error, Equatable, Sendable {
         case .isContainer: "This value holds other values. Change those in the tree instead."
         case .isMissing: "This row does not have this name a second time. Adding it is not possible here."
         case .rowsAreFixed: "Rows can be added only to a table."
+        case .columnsAreFixed: "Columns can be inserted, deleted and moved only in a CSV file."
+        case .lastColumn: "This is the only column, and a CSV file needs at least one."
         case let .notStorable(reason): reason
         }
     }
@@ -30,6 +34,7 @@ public struct RowID: Hashable, Sendable {
 
     init(original row: Int, table: Int = 0) { number = row; self.table = table }
     init(added index: Int) { number = -1 - index; table = 0 }
+    init(number: Int) { self.number = number; table = 0 }
 
     var original: Int? { number >= 0 ? number : nil }
     var added: Int? { number < 0 ? -1 - number : nil }
@@ -67,12 +72,18 @@ public struct EditedFile: Sendable {
         case addedCell(RowID, column: Int, old: Edit, new: Edit)
         /// Rows that disappear or come back. Adding a row is the opposite of deleting it.
         case rows([RowID], areDeleted: Bool)
+        /// A cell of an inserted column. Nil is empty.
+        case addedColumnCell(RowID, column: ColumnID, old: String?, new: String?)
+        /// The columns in order. Inserting, deleting and moving one are all this change.
+        case columns(old: [ColumnID], new: [ColumnID])
 
         var opposite: Change {
             switch self {
             case let .value(id, old, new): .value(id, old: new, new: old)
             case let .addedCell(row, column, old, new): .addedCell(row, column: column, old: new, new: old)
             case let .rows(rows, areDeleted): .rows(rows, areDeleted: !areDeleted)
+            case let .addedColumnCell(row, column, old, new): .addedColumnCell(row, column: column, old: new, new: old)
+            case let .columns(old, new): .columns(old: new, new: old)
             }
         }
     }
@@ -87,13 +98,17 @@ public struct EditedFile: Sendable {
     private(set) var addedAfter: [Int: [RowID]] = [:]
     /// The rows in order, or nil while they are those of the opened file.
     private var order: [RowID]?
+    /// Every column that was ever inserted. Like an added row, one that is undone stays here.
+    private(set) var addedColumns: [AddedColumn] = []
+    /// The columns in order, or nil while they are those of the opened file.
+    private(set) var columnOrder: [ColumnID]?
 
     public init(_ original: DataFile) { self.original = original }
 
     // MARK: The table as it is now
 
     public var rowCount: Int { order?.count ?? original.rowCount }
-    public var columnCount: Int { original.columnCount }
+    public var columnCount: Int { columnOrder?.count ?? original.columnCount }
     public func row(at position: Int) -> RowID { order?[position] ?? RowID(original: position) }
     public func isPresent(_ row: RowID) -> Bool { !deleted.contains(row) && (row.added.map { $0 < added.count } ?? true) }
 
@@ -113,6 +128,9 @@ public struct EditedFile: Sendable {
 
     /// A cell's exact text, or nil if a JSON row does not have this name.
     public func text(_ row: RowID, column: Int) -> String? {
+        let place = columnID(at: column)
+        if let inserted = place.added { return addedColumns[inserted].cells[row] ?? "" }
+        let column = place.number
         if let index = row.added { return added[index][column].type == .missing ? nil : added[index].cells[column] }
         if let id = original.value(row, column: column) { return string(id) }
         // A name that the row did not have and SQL has filled in.
@@ -121,6 +139,8 @@ public struct EditedFile: Sendable {
 
     /// The same for SQL, where a JSON null is no text.
     package func textOrNull(_ row: RowID, column: Int) -> String? {
+        // A field of a CSV file is always a text.
+        if columnOrder != nil { return text(row, column: column) }
         if let index = row.added { return added[index][column].type == .null ? nil : text(row, column: column) }
         if edits.isEmpty { return original.value(row, column: column).flatMap { original.type(of: $0) == .null ? nil : original.string($0) } }
         let id = original.cell(row, column: column), type = type(of: id)
@@ -129,9 +149,11 @@ public struct EditedFile: Sendable {
 
     /// The start of a cell's text on one line, for the grid.
     public func preview(_ row: RowID, column: Int, limit: Int = 200) -> String? {
-        if row.isAdded { return text(row, column: column).map { DataFile.preview($0, limit: limit) } }
-        guard !edits.isEmpty else { return original.preview(row: row.number, column: column, limit: limit) }
-        guard let id = original.value(row: row.number, column: column) else { return text(row, column: column).map { DataFile.preview($0, limit: limit) } }
+        let place = columnID(at: column)
+        if row.isAdded || place.isAdded { return text(row, column: column).map { DataFile.preview($0, limit: limit) } }
+        guard !edits.isEmpty else { return original.preview(row: row.number, column: place.number, limit: limit) }
+        guard let id = original.value(row: row.number, column: place.number)
+        else { return text(row, column: column).map { DataFile.preview($0, limit: limit) } }
         return edits[id].map { DataFile.preview($0.new, limit: limit) } ?? original.preview(id, limit: limit)
     }
 
@@ -144,7 +166,20 @@ public struct EditedFile: Sendable {
         case let .rows(rows, areDeleted):
             if areDeleted { deleted.formUnion(rows) } else { deleted.subtract(rows) }
             updateOrder()
+        case let .addedColumnCell(row, column, _, new): if let index = column.added { addedColumns[index].cells[row] = new }
+        case let .columns(_, new): columnOrder = new == originalColumns ? nil : new
         }
+    }
+
+    /// Prepares an empty column. It appears when the returned change is applied.
+    mutating func prepareColumn(named name: String, at position: Int) throws(EditProblem) -> (column: ColumnID, change: Change) {
+        guard canChangeColumns else { throw .columnsAreFixed }
+        _ = try original.encoded(name)
+        let column = ColumnID(added: addedColumns.count)
+        addedColumns.append(AddedColumn(name: name))
+        var new = columnIDs
+        new.insert(column, at: position)
+        return (column, .columns(old: columnIDs, new: new))
     }
 
     /// Prepares an empty row after another one, or after the header. It appears when the returned change is applied.
@@ -185,6 +220,8 @@ public struct EditedFile: Sendable {
         var types: [Int: ValueType]?
         /// Deleted rows of the other tables: the row numbers of each.
         var deletedElsewhere: [Int: [Int]]?
+        /// Inserted, deleted and moved columns of a CSV file.
+        var columns: ColumnRecord?
     }
 
     var record: Record {
@@ -193,6 +230,7 @@ public struct EditedFile: Sendable {
             added: added, addedAfter: addedAfter.mapValues { $0.map(\.number) },
             types: Dictionary(uniqueKeysWithValues: edits.filter { original.type(of: $0.key) != $0.value.type }.map { ($0.key.number, $0.value.type) }),
             deletedElsewhere: Dictionary(grouping: deleted.filter { $0.table > 0 }, by: \.table).mapValues { $0.map(\.number) },
+            columns: columnRecord,
         )
     }
 
@@ -204,7 +242,7 @@ public struct EditedFile: Sendable {
         let elsewhere = record.deletedElsewhere ?? [:]
         let fits = record.values.keys.allSatisfy { $0 < original.valueCount && ($0 >= 0 || original.missingPlace(ValueID(number: $0)) != nil) }
             && record.deleted.allSatisfy { $0 >= -record.added.count && $0 < original.rowCount }
-            && record.added.allSatisfy { rows.contains($0.after) && $0.cells.count == columnCount }
+            && record.added.allSatisfy { rows.contains($0.after) && $0.cells.count == original.columnCount }
             && Set(listed.map(\.number)) == Set(record.added.indices.map { -1 - $0 }) && listed.count == record.added.count
             && listed.allSatisfy { record.added[-1 - $0.number].after == $0.after }
             && record.added.allSatisfy(isCorrect)
@@ -225,6 +263,13 @@ public struct EditedFile: Sendable {
         deleted = Set(record.deleted.map { $0 >= 0 ? RowID(original: $0) : RowID(added: -1 - $0) })
         for (table, rows) in elsewhere { deleted.formUnion(rows.map { RowID(original: $0, table: table) }) }
         updateOrder()
+        guard let columns = record.columns else { return }
+        guard isCorrect(columns) else { throw RecordProblem.doesNotFit }
+        for text in columns.names + columns.cells.flatMap(\.values) { _ = try original.encoded(text) }
+        addedColumns = zip(columns.names, columns.cells).map { name, cells in
+            AddedColumn(name: name, cells: Dictionary(uniqueKeysWithValues: cells.map { (RowID(number: $0.key), $0.value) }))
+        }
+        apply(.columns(old: columnIDs, new: columns.order.map(ColumnID.init(number:))))
     }
 }
 

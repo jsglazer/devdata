@@ -10,7 +10,12 @@ extension EditedFile {
     }
 
     /// The new content, read again and checked. This is the only way new file content is made.
-    func composed(memory: MemoryGuard = .unlimited) throws -> DataFile {
+    package func composed(memory: MemoryGuard = .unlimited) throws -> DataFile {
+        try rearranged(composedInOriginalColumns(memory: memory), memory: memory)
+    }
+
+    /// Values and rows, and still the columns of the opened file.
+    private func composedInOriginalColumns(memory: MemoryGuard) throws -> DataFile {
         var places: [Place] = try edits.compactMap { id, edit in
             guard id.number >= 0, !isInDeletedRow(id) else { return nil }
             return try Place(range: original.text.byteRange(original.range(of: id)), bytes: original.encoded(original.fileText(id, for: edit)))
@@ -122,6 +127,7 @@ extension EditedFile {
     /// Whether the new content has the right number of values, and each changed one reads back exactly.
     private func isExact(_ result: DataFile) -> Bool {
         if case let .json(index, tables) = original.content, case let .json(newIndex, _) = result.content { return isExact(result, index, tables, newIndex) }
+        let columnCount = original.columnCount
         guard result.columnCount == columnCount, result.rowCount == rowCount, result.valueCount == (rowCount + 1) * columnCount else { return false }
 
         // Rows may have moved. Values of the header are in row -1 and never move.

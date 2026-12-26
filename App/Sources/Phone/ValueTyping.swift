@@ -33,7 +33,7 @@
         convenience init(_ editor: FileEditor, line: Int, column: Int) {
             let file = editor.session.current, row = editor.row(line), problem = file.problemEditing(row, column: column)
             self.init(
-                "\(file.original.columns[column]) · Row \(editor.number(line))", file.text(row, column: column) ?? "", refusal: problem?.message,
+                "\(file.columns[column]) · Row \(editor.number(line))", file.text(row, column: column) ?? "", refusal: problem?.message,
                 container: problem == .isContainer ? file.node(row, column: column) : nil, editor: editor,
             ) { [weak editor] in editor?.set(row, column: column, to: $0) ?? false }
         }

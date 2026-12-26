@@ -11,6 +11,10 @@ protocol EditorPrompts {
     func versionToKeep(_ message: String, isMissing: Bool) async -> ConflictAnswer
     /// A folder that a file is in, because the app has no access to it yet. Nil if the user does not want that.
     func folder(for file: URL) async -> URL?
+    #if os(macOS)
+        /// The name of a column that is about to be inserted. Nil if the user does not want it.
+        func columnName() async -> String?
+    #endif
 }
 
 enum ClosingAnswer: Sendable { case save, discard, cancel }

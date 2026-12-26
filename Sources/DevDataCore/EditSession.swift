@@ -69,6 +69,23 @@ public struct EditSession: Sendable {
         return new.row
     }
 
+    /// Inserts an empty column.
+    /// - Parameter place: where it will be in the table.
+    @discardableResult
+    public mutating func insertColumn(named name: String, at place: Int) throws(EditProblem) -> ColumnID {
+        let new = try current.prepareColumn(named: name, at: place)
+        perform([new.change])
+        return new.column
+    }
+
+    public mutating func deleteColumn(at place: Int) throws(EditProblem) { try perform([current.changeDeletingColumn(at: place)]) }
+
+    /// Returns false if it is there already.
+    @discardableResult
+    public mutating func moveColumn(from old: Int, to place: Int) throws(EditProblem) -> Bool {
+        try perform(current.changeMovingColumn(from: old, to: place))
+    }
+
     /// Makes the changes of a preview, exactly as they were shown, as one step. Nothing is computed again.
     /// Returns false if something else was changed since the preview.
     public mutating func apply(_ proposal: ProposedChanges) -> Bool {
@@ -108,6 +125,8 @@ public struct EditSession: Sendable {
         case let .value(id, _, _): .value(id)
         case let .addedCell(row, column, _, _): .addedCell(row, column: column)
         case let .rows(rows, _): rows.first.flatMap(current.original.node(of:))
+        // Only a CSV file has these, and it has no tree.
+        case .addedColumnCell, .columns: nil
         }
     }
 
@@ -116,6 +135,8 @@ public struct EditSession: Sendable {
         case let .value(id, _, _): current.original.row(of: id)
         case let .addedCell(row, _, _, _): row
         case let .rows(rows, _): rows.first
+        case let .addedColumnCell(row, _, _, _): row
+        case .columns: nil
         }
     }
 

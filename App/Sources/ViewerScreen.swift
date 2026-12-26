@@ -267,7 +267,7 @@ private struct StatusBar: View {
             if editor.isFiltered { rows = "\(editor.shownCount.formatted()) of \(rows)" }
             if editor.isSaving { parts.append("Saving…") } else if editor.session.isDirty { parts.append("Edited") }
         }
-        if file.hasTable { parts.append("\(rows) rows × \(file.columnCount) columns") }
+        if file.hasTable { parts.append("\(rows) rows × \(model.editor?.session.current.columnCount ?? file.columnCount) columns") }
         parts.append(file.encoding.rawValue)
         parts.append("\(file.bytes.count.formatted(.byteCount(style: .file))) opened in \(opened.seconds.formatted(.number.precision(.fractionLength(2)))) s")
         if let memory = opened.memory {

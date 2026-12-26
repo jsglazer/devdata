@@ -69,7 +69,7 @@
                         Toggle("Match Case", isOn: Binding { !editor.filter.ignoresCase } set: { choice(\.ignoresCase).wrappedValue = !$0 })
                         Picker("Column", selection: choice(\.column)) {
                             Text("All Columns").tag(Int?.none)
-                            ForEach(Array(editor.session.current.original.columns.enumerated()), id: \.offset) { Text($1).tag(Int?.some($0)) }
+                            ForEach(Array(editor.session.current.columns.enumerated()), id: \.offset) { Text($1).tag(Int?.some($0)) }
                         }
                     }
                     .labelStyle(.iconOnly)

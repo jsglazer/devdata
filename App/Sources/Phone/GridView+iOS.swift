@@ -27,7 +27,7 @@
             // Both are values, so nothing can change them while they are drawn.
             let file = editor.session.current, shown = editor.shown
             self.init(
-                source: editor.id, revision: editor.revision, columns: file.original.columns, count: shown?.rows.count ?? file.rowCount,
+                source: editor.id, revision: editor.revision, columns: file.columns, count: shown?.rows.count ?? file.rowCount,
                 number: { (shown?.positions[$0] ?? $0) + 1 }, text: { file.preview(shown?.rows[$0] ?? file.row(at: $0), column: $1) },
             )
         }

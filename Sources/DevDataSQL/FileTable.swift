@@ -11,9 +11,13 @@ public struct SQLNames: Sendable, Equatable {
     /// A CSV file or a JSON list is the table `data`. Lists inside a JSON object have their own names.
     public let tables: [Table]
 
-    public init(_ file: DataFile) {
+    public init(_ file: DataFile) { self.init(file, columns: file.columns(of:)) }
+    /// With the columns as they are now.
+    public init(_ file: EditedFile) { self.init(file.original, columns: file.columns(of:)) }
+
+    private init(_ file: DataFile, columns: (_ table: Int) -> [String]) {
         let names = Self.unique((0 ..< file.tableCount).map { file.tableName($0) ?? "data" }, empty: "table")
-        tables = names.enumerated().map { Table(name: $1, columns: Self.unique(file.columns(of: $0), empty: "column")) }
+        tables = names.enumerated().map { Table(name: $1, columns: Self.unique(columns($0), empty: "column")) }
     }
 
     private static func unique(_ names: [String], empty: String) -> [String] {

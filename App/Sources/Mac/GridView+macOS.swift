@@ -31,7 +31,11 @@
         private var revision = 0
         private var lastJumps: [GridJump] = []
         /// The column that Return edits: the one clicked or edited last.
-        private var column = 0
+        private(set) var column = 0
+        /// The columns as they are on screen, after the one with the row numbers.
+        private var columns: [ColumnID] = []
+        /// Where each of them is, by the name that `NSTableView` knows it by.
+        private var places: [NSUserInterfaceItemIdentifier: Int] = [:]
 
         override init() {
             super.init()
@@ -43,7 +47,7 @@
             table.style = .plain
             table.intercellSpacing = NSSize(width: 1, height: 1)
             table.allowsMultipleSelection = true
-            // The columns stay in the order of the file.
+            // Dragging does not move a column. The context menu does, because that changes the file.
             table.allowsColumnReordering = false
             table.setAccessibilityLabel("Table")
             table.target = self
@@ -65,7 +69,7 @@
             if isNewFile || self.theme != theme || revision != editor.revision {
                 if isNewFile {
                     typing?.close()
-                    makeColumns(editor.session.current.original.columns)
+                    showColumns(of: editor.session.current, isNewFile: true)
                     editor.finishTyping = { [weak self] in self?.typing?.finish() ?? true }
                     editor.selectedRows = { [weak self, weak editor] in
                         guard let self, let editor else { return [] }
@@ -73,12 +77,13 @@
                     }
                     editor.focusTable = { [weak self] in if let table = self?.table { table.window?.makeFirstResponder(table) } }
                     column = 0
-                }
+                } else { showColumns(of: editor.session.current, isNewFile: false) }
                 self.editor = editor
                 self.theme = theme
                 revision = editor.revision
                 table.backgroundColor = theme.platformColor("bg")
                 table.styleHeader(theme)
+                (table.headerView as? TableHeader)?.menuOfColumn = { [weak self] in self?.headerMenu(at: $0) }
                 table.gridColor = theme.platformColor("border")
                 table.rowHeight = GridMetrics.rowHeight(fontSize: theme.size("ui-size"))
                 table.reloadData()
@@ -95,19 +100,44 @@
             lastJumps = jumps
         }
 
-        private func makeColumns(_ titles: [String]) {
-            for column in table.tableColumns { table.removeTableColumn(column) }
-            let numbers = NSTableColumn(identifier: Self.numbers)
-            numbers.title = "#"
-            numbers.width = GridMetrics.numberWidth
-            table.addTableColumn(numbers)
-            for (index, title) in titles.enumerated() {
-                let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
-                column.title = title
-                column.width = GridMetrics.columnWidth
-                table.addTableColumn(column)
+        /// Brings the columns up to date. Those that stay keep their width, and one that appears comes into view.
+        private func showColumns(of file: EditedFile, isNewFile: Bool) {
+            let new = file.columnIDs, old = columns
+            guard isNewFile || new != old else { return }
+            let kept = isNewFile ? [] : Set(new)
+            if isNewFile {
+                for column in table.tableColumns { table.removeTableColumn(column) }
+                let numbers = NSTableColumn(identifier: Self.numbers)
+                numbers.title = "#"
+                numbers.width = GridMetrics.numberWidth
+                table.addTableColumn(numbers)
+            } else {
+                for gone in old where !kept.contains(gone) { table.tableColumn(withIdentifier: Self.name(gone)).map(table.removeTableColumn) }
             }
+            let there = isNewFile ? [] : Set(old), titles = file.columns
+            for (place, id) in new.enumerated() {
+                if !there.contains(id) {
+                    let column = NSTableColumn(identifier: Self.name(id))
+                    column.title = titles[place]
+                    column.width = GridMetrics.columnWidth
+                    table.addTableColumn(column)
+                }
+                // Looking for the place of a column takes time, and in a new file each one is at the end already.
+                if !isNewFile, table.tableColumns[place + 1].identifier != Self.name(id) {
+                    table.moveColumn(table.column(withIdentifier: Self.name(id)), toColumn: place + 1)
+                }
+            }
+            columns = new
+            places = Dictionary(uniqueKeysWithValues: new.enumerated().map { (Self.name($1), $0) })
+            guard !isNewFile else { return }
+            let appeared = new.firstIndex { !there.contains($0) }
+            // Return goes on editing the same column.
+            let same = old.indices.contains(column) ? new.firstIndex(of: old[column]) : nil
+            column = appeared ?? same ?? min(column, new.count - 1)
+            if appeared != nil || old.count == new.count { table.scrollColumnToVisible(column + 1) }
         }
+
+        private static func name(_ column: ColumnID) -> NSUserInterfaceItemIdentifier { NSUserInterfaceItemIdentifier(String(column.number)) }
 
         // MARK: Cells
 
@@ -117,7 +147,7 @@
             guard let editor, let theme, let tableColumn else { return nil }
             let id = NSUserInterfaceItemIdentifier("cell")
             let cell = table.makeView(withIdentifier: id, owner: nil) as? GridCell ?? GridCell(identifier: id)
-            if let column = Int(tableColumn.identifier.rawValue) {
+            if let column = places[tableColumn.identifier] {
                 cell.show(
                     editor.session.current.preview(editor.row(row), column: column) ?? "",
                     color: theme.platformColor("fg"),
@@ -184,6 +214,42 @@
             menu.addItem(.separator())
             add("Add Row Below", #selector(addRowBelow), isEnabled: canAddRows, to: menu)
             add(count == 1 ? "Delete Row" : "Delete \(count.formatted()) Rows", #selector(deleteFromMenu), isEnabled: !editor.isSaving, to: menu)
+            if editor.session.current.canChangeColumns, columns.indices.contains(table.clickedColumn - 1) {
+                menu.addItem(.separator())
+                addColumnItems(table.clickedColumn - 1, to: menu)
+            }
+        }
+
+        /// - Parameter place: the column in the table, where 0 has the row numbers.
+        func headerMenu(at place: Int) -> NSMenu? {
+            guard let editor, editor.session.current.canChangeColumns, columns.indices.contains(place - 1) else { return nil }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            addColumnItems(place - 1, to: menu)
+            return menu
+        }
+
+        private func addColumnItems(_ place: Int, to menu: NSMenu) {
+            guard let editor else { return }
+            let first = menu.items.count, isEnabled = !editor.isSaving
+            let name = String(editor.session.current.columns[place].prefix(40))
+            add("Insert Column Left…", #selector(insertColumnLeft), isEnabled: isEnabled, to: menu)
+            add("Insert Column Right…", #selector(insertColumnRight), isEnabled: isEnabled, to: menu)
+            add("Move Column Left", #selector(moveColumnLeft), isEnabled: isEnabled && place > 0, to: menu)
+            add("Move Column Right", #selector(moveColumnRight), isEnabled: isEnabled && place < columns.count - 1, to: menu)
+            add("Delete Column “\(name)”", #selector(deleteColumn), isEnabled: isEnabled && columns.count > 1, to: menu)
+            for item in menu.items[first...] { item.representedObject = columns[place] }
+        }
+
+        @objc private func insertColumnLeft(_ item: NSMenuItem) { insertColumn(item, isAfter: false) }
+        @objc private func insertColumnRight(_ item: NSMenuItem) { insertColumn(item, isAfter: true) }
+        @objc private func moveColumnLeft(_ item: NSMenuItem) { if let id = item.representedObject as? ColumnID { editor?.moveColumn(id, by: -1) } }
+        @objc private func moveColumnRight(_ item: NSMenuItem) { if let id = item.representedObject as? ColumnID { editor?.moveColumn(id, by: 1) } }
+        @objc private func deleteColumn(_ item: NSMenuItem) { if let id = item.representedObject as? ColumnID { editor?.deleteColumn(id) } }
+
+        private func insertColumn(_ item: NSMenuItem, isAfter: Bool) {
+            guard let editor, let id = item.representedObject as? ColumnID else { return }
+            Task { await editor.insertColumn(beside: id, isAfter: isAfter) }
         }
 
         private func add(_ title: String, _ action: Selector, isEnabled: Bool, to menu: NSMenu) {

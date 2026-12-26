@@ -52,7 +52,7 @@
                     .accessibilityIdentifier("filter")
                 Picker("Column", selection: choice(\.column)) {
                     Text("All Columns").tag(Int?.none)
-                    ForEach(Array(editor.session.current.original.columns.enumerated()), id: \.offset) { Text($1).tag(Int?.some($0)) }
+                    ForEach(Array(editor.session.current.columns.enumerated()), id: \.offset) { Text($1).tag(Int?.some($0)) }
                 }
                 .labelsHidden()
                 .fixedSize()
@@ -169,13 +169,22 @@
 
             static func text(_ item: ChangeList.Item, _ title: String) -> String {
                 switch title {
-                case "Row": item.isOutsideRows ? "" : [item.table, item.row.map(String.init) ?? "new"].compactMap(\.self).joined(separator: " ")
-                case "Note": item.note ?? ""
+                case "Row": item.isOutsideRows || [.columnAdded, .columnDeleted, .columnMoved].contains(item.kind) ? "" : [
+                        item.table,
+                        item.row.map(String.init) ?? "new",
+                    ].compactMap(\.self).joined(separator: " ")
+                case "Note":
+                    switch item.kind {
+                    case .columnAdded: "Column inserted"
+                    case .columnDeleted: "Column deleted"
+                    case .columnMoved: "Column moved"
+                    case .added, .deleted, .changed: item.note ?? ""
+                    }
                 case "Column":
                     switch item.kind {
                     case .added: "Row added"
                     case .deleted: "Row deleted"
-                    case .changed: item.column ?? ""
+                    case .changed, .columnAdded, .columnDeleted, .columnMoved: item.column ?? ""
                     }
                 case "Old Value": item.old ?? ""
                 default: item.new ?? ""

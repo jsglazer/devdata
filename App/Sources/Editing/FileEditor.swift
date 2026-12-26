@@ -65,7 +65,10 @@ final class FileEditor: DocumentEditor<EditSession>, OpenDocument {
     func redo() { step { $0.redo() } }
 
     private func step(_ body: (inout EditSession) -> RowID?) {
-        guard finishTyping(), let row = change(body) else { return }
+        guard finishTyping() else { return }
+        let columns = session.current.columnIDs
+        guard let row = change(body) else { return }
+        columnsChanged(from: columns)
         if showsTree, let node = session.lastChanged { treeJump = TreeJump(node: node) }
         guard let row else { return }
         if isFiltered { updateShown { $0.filter(session.current.isPresent) }; applyFilter() }
@@ -153,6 +156,21 @@ extension FileEditor {
                 isFiltering = false
             }
         }
+    }
+
+    /// The filter stays with its column when that one moves. Other cells may match now.
+    func columnsChanged(from old: [ColumnID]) {
+        let new = session.current.columnIDs
+        guard new != old else { return }
+        if let column = filter.column {
+            filter.column = new.firstIndex(of: old[column])
+            if filter.column == nil {
+                let hadPattern = !filter.pattern.isEmpty
+                filter = FilterChoice()
+                if hadPattern { message = "The filter searched only the column that is gone, so it was removed." }
+            }
+        }
+        applyFilter()
     }
 
     /// Waits until the last search is done.

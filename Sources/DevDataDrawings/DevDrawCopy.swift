@@ -13,7 +13,7 @@ public struct DevDrawCopy: Equatable, Sendable {
     /// Call it in a background task.
     /// - Throws: a problem that names the part that prevents it.
     public init(_ sql: String, in file: EditedFile, naIsText: Bool = false, memory: MemoryGuard = .unlimited) throws {
-        let query = try DevDrawQuery(sql, for: file.original)
+        let query = try DevDrawQuery(sql, for: file.hasOtherColumns ? file.composed(memory: memory) : file.original)
         guard !naIsText else { throw DrawingProblem("In DevDraw NA is always missing. Turn on “NA is missing” first.") }
         let bytes = try file.newBytes(memory: memory)
         // DevDraw makes a text of each cell.

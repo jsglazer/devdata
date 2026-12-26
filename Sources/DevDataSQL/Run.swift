@@ -61,7 +61,7 @@ package final class Run {
         self.receiver = receiver
         self.memory = memory
         isJSON = file.original.kind != .csv
-        tables = SQLNames(file.original).tables.enumerated().map { FileTable(file, number: $0, names: $1, naIsText: naIsText) }
+        tables = SQLNames(file).tables.enumerated().map { FileTable(file, number: $0, names: $1, naIsText: naIsText) }
     }
 
     static func from(_ pointer: UnsafeMutableRawPointer) -> Run { Unmanaged.fromOpaque(pointer).takeUnretainedValue() }

@@ -5,6 +5,13 @@
     /// The row with the column names, in a colour of its own.
     final class TableHeader: NSTableHeaderView {
         var theme: DSTheme? { didSet { needsDisplay = true } }
+        /// The context menu of a column, by its place in the table.
+        var menuOfColumn: ((_ place: Int) -> NSMenu?)?
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let place = column(at: convert(event.locationInWindow, from: nil))
+            return place < 0 ? nil : menuOfColumn?(place)
+        }
 
         override func draw(_ dirty: NSRect) {
             guard let theme, let tableView else { super.draw(dirty); return }

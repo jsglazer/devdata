@@ -56,6 +56,22 @@ struct ScaleTests {
         #expect(used.peak < megabytes * 1_000_000)
     }
 
+    @Test func columnChangesOfAMillionRows() throws {
+        var bytes: [UInt8] = []
+        try SampleFile(.csv, rows: 1_000_000).write { bytes += $0 }
+        var session = try EditSession(DataFile(bytes: bytes, options: .init(kind: .csv)))
+        let clock = ContinuousClock(), start = clock.now
+        try session.moveColumn(from: 0, to: 5)
+        try session.deleteColumn(at: 1)
+        try session.insertColumn(named: "new", at: 2)
+        let changed = clock.now
+        let result = try session.current.newBytes(memory: SystemMemory.memoryGuard)
+        let written = clock.now
+        let used = try #require(SystemMemory.used())
+        #expect(try DataFile(bytes: result, options: .init(kind: .csv)).columns == session.current.columns)
+        print("SCALE columns: changed in \(changed - start), new content in \(written - changed), peak \(used.peak / 1_000_000) MB")
+    }
+
     /// No limit was agreed for these. The figures are printed for the build log.
     @Test(arguments: [(SampleFile.Format.csv, DataFile.Kind.csv), (.json, .json)]) func filteringAndRowChanges(
         format: SampleFile.Format,

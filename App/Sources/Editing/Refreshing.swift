@@ -71,7 +71,7 @@ extension FileEditor {
         var choice = old.filter
         if let column = choice.column {
             // The column may be in another place now.
-            let name = old.session.current.original.columns[column], columns = session.current.original.columns
+            let name = old.session.current.columns[column], columns = session.current.columns
             choice.column = columns.indices.contains(column) && columns[column] == name ? column : columns.firstIndex(of: name)
             if choice.column == nil {
                 message = "The column “\(name)” is gone, so the filter was removed."

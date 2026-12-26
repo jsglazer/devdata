@@ -34,7 +34,9 @@ final class SQLModel {
     /// Goes up with each result, so that the view knows when to read it.
     private(set) var resultNumber = 0
     private(set) var naIsText = false
-    let names: SQLNames
+    /// The names in the file as it is now, or as it was last if it is closed.
+    var names: SQLNames { editor.map { SQLNames($0.session.current) } ?? firstNames }
+    @ObservationIgnored private let firstNames: SQLNames
     let queries: SavedQueriesModel
     /// The saved query that the statement was taken from.
     private(set) var usedName: String?
@@ -47,9 +49,9 @@ final class SQLModel {
     init(_ editor: FileEditor) {
         self.editor = editor
         storage = editor.surroundings.storage
-        queries = SavedQueriesModel(editor.access.url, columns: editor.session.current.original.columns, surroundings: editor.surroundings)
-        names = SQLNames(editor.session.current.original)
-        text = "SELECT * FROM \(Self.quoted(names.tables.first?.name ?? "data"))"
+        queries = SavedQueriesModel(editor.access.url, columns: editor.session.current.columns, surroundings: editor.surroundings)
+        firstNames = SQLNames(editor.session.current)
+        text = "SELECT * FROM \(Self.quoted(firstNames.tables.first?.name ?? "data"))"
         do { naIsText = try storage.settings(of: editor.access.url).naIsText } catch { problem = error.userMessage }
     }
 

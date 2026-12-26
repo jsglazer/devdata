@@ -9,12 +9,14 @@ final class TestPrompts: EditorPrompts {
     var closing: ClosingAnswer = .cancel
     var conflict: ConflictAnswer = .cancel
     var chosenFolder: URL?
+    var chosenName: String?
     private(set) var asked: [String] = []
 
     nonisolated init() {}
     func saveBeforeClosing(_: String) async -> ClosingAnswer { asked.append("closing"); return closing }
     func versionToKeep(_: String, isMissing: Bool) async -> ConflictAnswer { asked.append(isMissing ? "missing" : "changed"); return conflict }
     func folder(for file: URL) async -> URL? { asked.append("folder of \(file.lastPathComponent)"); return chosenFolder }
+    func columnName() async -> String? { asked.append("column name"); return chosenName }
 }
 
 extension FileEditor {

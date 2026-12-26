@@ -8,7 +8,7 @@ extension EditedFile {
     /// The change that sets a cell, or nil if it already has this text.
     func change(_ row: RowID, column: Int, to new: String) throws(EditProblem) -> Change? {
         guard !new.isSameText(as: text(row, column: column) ?? "") else { return nil }
-        if row.isAdded, original.kind == .csv { return try change(row, column: column, to: new, as: .field) }
+        if original.kind == .csv { return try changeField(row, columnID(at: column), to: new) }
         let first: ValueType = row.isAdded ? .null : original.type(of: original.cell(row, column: column))
         guard first == .null || first == .missing else {
             let type = type(row, column: column)
@@ -27,6 +27,12 @@ extension EditedFile {
             to: new,
             as: isPlainText ? .text : .filling(new, like: commonType(ofColumn: column, table: row.table, without: row)),
         )
+    }
+
+    private func changeField(_ row: RowID, _ column: ColumnID, to new: String) throws(EditProblem) -> Change? {
+        guard let index = column.added else { return try change(row, column: column.number, to: new, as: .field) }
+        _ = try original.encoded(new)
+        return .addedColumnCell(row, column: column, old: addedColumns[index].cells[row], new: new.isEmpty ? nil : new)
     }
 
     /// The change that sets a value of the tree, or nil if it already has this text.
@@ -53,6 +59,7 @@ extension EditedFile {
     }
 
     /// The change that gives a cell this text and type, or nil if it has them already.
+    /// - Parameter column: the number of a column of the opened file.
     func change(_ row: RowID, column: Int, to new: String, as type: ValueType) throws(EditProblem) -> Change? {
         guard let index = row.added else { return try change(original.cell(row, column: column), to: new, as: type) }
         let old = added[index][column], edit = Edit(new: new, type: type)
@@ -69,7 +76,8 @@ extension EditedFile {
     }
 
     func type(_ row: RowID, column: Int) -> ValueType {
-        row.added.map { added[$0][column].type } ?? type(of: original.cell(row, column: column))
+        if original.kind == .csv { return .field }
+        return row.added.map { added[$0][column].type } ?? type(of: original.cell(row, column: column))
     }
 
     /// Why a cell cannot be changed at all, to say so before anything is typed.
@@ -96,7 +104,7 @@ extension EditedFile {
 
     /// An empty CSV row, or a JSON row with the names of the row before it, each null until it is filled in.
     func newRow(like previous: RowID?, after anchor: Int) -> AddedRow {
-        guard original.kind != .csv else { return AddedRow(after: anchor, cells: Array(repeating: "", count: columnCount)) }
+        guard original.kind != .csv else { return AddedRow(after: anchor, cells: Array(repeating: "", count: original.columnCount)) }
         let model = previous ?? RowID(original: 0)
         let types = (0 ..< columnCount).map { column -> ValueType in
             original.canFill(column: column, of: 0) && type(model, column: column) != .missing ? .null : .missing

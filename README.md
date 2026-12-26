@@ -4,7 +4,7 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.11 has all six planned milestones. The Mac app does everything below; the iPhone and iPad app shows, filters and queries files and changes one value at a time.
+**Status:** in development. Version 1.0.13 has all six planned milestones. The Mac app does everything below; the iPhone and iPad app shows, filters and queries files and changes one value at a time.
 
 **Download:** the Mac app is on the [releases page](https://github.com/jsglazer/devdata/releases). The iPhone and iPad app has to be built from source, see [Build](#build).
 
@@ -17,7 +17,7 @@ A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and
 On iPhone and iPad also:
 
 - **Table, Tree and SQL** are three pages of the open file. The tree shows every value of a JSON or JSONC file; tap an object or list to open and close it.
-- **Change one value**: tap it, type, and press Done. A value that does not fit, such as text in place of a number, is refused with the reason. Nothing typed is "corrected". Rows cannot be added or deleted, and there is no `UPDATE` or `DELETE` in the app.
+- **Change one value**: tap it, type, and press Done. A value that does not fit, such as text in place of a number, is refused with the reason. Nothing typed is "corrected". Rows and columns cannot be added, deleted or moved, and there is no `UPDATE` or `DELETE` in the app.
 - **Save, Undo, Review Changes, Restore Previous Version and Refresh** work as on the Mac. Unsaved changes are kept if the system ends the app, and the start screen offers them again.
 - **SQL**: `SELECT`, typed or saved. Saved queries are the same on all devices.
 - **Filter** with a regular expression, in all columns or one.
@@ -30,6 +30,7 @@ On the Mac also:
 - **Refresh** (Command-R) reads the file again if another program changed it. The filter and the SQL pane stay. If you have unsaved changes, nothing is replaced.
 - **Edit a value**: double-click it, or press Return on a selected row. Return and Tab accept, Option-Return makes a line break, Escape cancels. Nothing typed is "corrected". In JSON a number stays a number and text stays text. A `null` or missing value gets the type of the other values in its column.
 - **Delete rows** with the context menu or the Delete key. A deleted JSON row takes along the comments on its line and directly above it. **Add rows** with Option-Command-N. A new JSON row has the names of the row it is added below, each `null` until you fill it in.
+- **Insert, delete and move columns** of a CSV file: right-click a column's name or any of its cells. A new column gets the name you type and empty cells.
 - **JSON tree** (Option-Command-J, or Table/Tree beside the filter): shows and edits every value, however deep it is. The arrow keys open and close, Return edits. A JSON file without a list of objects, such as a settings file, opens as a tree.
 - **SQL** (Option-Command-S): `SELECT` shows its rows below the statement. `UPDATE` and `DELETE` first list every change, and **Apply** makes exactly those changes as one undo step. Nothing is written until you save. The statements that were carried out are listed at the bottom of the window until you close it.
 - **Saved queries**: the Queries menu in the SQL pane saves a statement under a name and runs it later. A saved `UPDATE` or `DELETE` shows its preview like any other.
@@ -67,7 +68,7 @@ On the Mac also:
 
 ## How saving works
 
-1. The new content is the original bytes with only the edited values and rows replaced. A new row gets the line ending of the row before it. It is read again and checked.
+1. The new content is the original bytes with only the edited values and rows replaced. A new row gets the line ending of the row before it. If columns were inserted, deleted or moved, each remaining value is copied to its new place byte for byte. The new content is read again and checked.
 2. If the file on disk is no longer the one that was opened, nothing is written and you choose which version to keep. The other one is kept as a copy, beside the file if DevData may write there. Otherwise it is in DevData's own folder, on iPhone and iPad in the Files app under On My iPhone > DevData > Conflict Copies.
 3. The previous version is backed up for 30 days. The backups of one file take up at most 2 GB; beyond that the oldest go first, but the newest always stays. Without a backup there is no save.
 4. The new file is written completely beside the old one, read back, and only then put in its place.
@@ -76,7 +77,8 @@ On the Mac also:
 
 - A `.json` file with comments or trailing commas is refused; rename it to `.jsonc`.
 - JSON is shown as a table only if it is a list of objects, or has one directly inside its outer object. The table shows the first such list, and rows can be added only there.
-- Names cannot be changed, added or removed, and objects and lists cannot be typed in. Comments are kept but not shown.
+- Columns can be inserted, deleted and moved only in CSV files, and the name of a column cannot be changed afterwards.
+- In JSON, names cannot be changed, added or removed, and objects and lists cannot be typed in. Comments are kept but not shown.
 - Previous versions are kept on the device that saved the file.
 - Files are linked to a drawing in DevDraw, not here.
 - macOS 15, iOS 18 or later.
