@@ -134,6 +134,26 @@ struct ScaleTests {
         #expect(plain.lineCount == 1_000_001 && plain.text(plain[1_000_000]).value == "999999")
     }
 
+    /// Whole columns at once. JSON has to find out the type of each null that is filled.
+    @Test(arguments: [(SampleFile.Format.csv, DataFile.Kind.csv), (.json, .json)]) func cells(format: SampleFile.Format, kind: DataFile.Kind) throws {
+        var bytes: [UInt8] = []
+        SampleFile(format, rows: 1_000_000).write { bytes += $0 }
+        var session = try EditSession(DataFile(bytes: bytes, options: .init(kind: kind)))
+        let rows = (0 ..< 1_000_000).map(session.current.row), clock = ContinuousClock()
+        func time(_ what: String, _ body: () throws -> Void) rethrows { try print("SCALE \(kind.rawValue) \(what): \(clock.measure(body))") }
+        var copied = ""
+        time("copy 2 columns") { copied = CellText.exact(rows, columns: 1 ..< 3, of: session.current) }
+        var cells: [[String?]] = []
+        time("read them again") { cells = CellText.cells(in: copied, isExact: true) }
+        #expect(cells.count == rows.count)
+        try time("empty them") { try session.clearCells(of: rows, columns: 1 ..< 3) }
+        try time("paste them") { try session.setCells(of: rows, columns: 1 ..< 3) { cells[$0][$1 - 1] } }
+        #expect(CellText.exact(rows, columns: 1 ..< 3, of: session.current) == copied)
+        try time("fill down") { try session.fillDown(from: rows[0], to: Array(rows.dropFirst()), columns: 1 ..< 3) }
+        for _ in 0 ..< 3 { session.undo() }
+        #expect(!session.isDirty)
+    }
+
     /// No limit was agreed for these either.
     @Test(arguments: [(SampleFile.Format.csv, DataFile.Kind.csv), (.json, .json)]) func queries(format: SampleFile.Format, kind: DataFile.Kind) throws {
         var bytes: [UInt8] = []

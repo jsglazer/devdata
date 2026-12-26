@@ -7,13 +7,18 @@ extension EditedFile {
 
     /// The change that sets a cell, or nil if it already has this text.
     func change(_ row: RowID, column: Int, to new: String) throws(EditProblem) -> Change? {
+        try change(row, column: column, to: new) { commonType(ofColumn: column, table: row.table) { $0 == row } }
+    }
+
+    /// - Parameter wanted: the type that a null or missing value gets, if the text can have it.
+    func change(_ row: RowID, column: Int, to new: String, like wanted: () -> ValueType?) throws(EditProblem) -> Change? {
         guard !new.isSameText(as: text(row, column: column) ?? "") else { return nil }
         if original.kind == .csv { return try changeField(row, columnID(at: column), to: new) }
         let first: ValueType = row.isAdded ? .null : original.type(of: original.cell(row, column: column))
         guard first == .null || first == .missing else {
-            let type = type(row, column: column)
-            try check(new, as: type)
-            return try change(row, column: column, to: new, as: type)
+            let type = type(row, column: column), wanted = type == .null ? first : type
+            try check(new, as: wanted)
+            return try change(row, column: column, to: new, as: wanted)
         }
         if type(row, column: column) == .missing, !original.canFill(column: column, of: row.table) { throw .isMissing }
         // A value that was null or missing in the file can become so again.
@@ -25,7 +30,7 @@ extension EditedFile {
             row,
             column: column,
             to: new,
-            as: isPlainText ? .text : .filling(new, like: commonType(ofColumn: column, table: row.table, without: row)),
+            as: isPlainText ? .text : .filling(new, like: wanted()),
         )
     }
 
@@ -47,7 +52,8 @@ extension EditedFile {
             guard !new.isSameText(as: string(id)) else { return nil }
             guard first != .null else { return try change(id, to: new, as: new == "null" ? .null : .filling(new, like: nil)) }
             try check(new, as: first)
-            return try change(id, to: new, as: type(of: id))
+            // A value that was emptied becomes again what it was.
+            return try change(id, to: new, as: type(of: id) == .null ? first : type(of: id))
         }
     }
 
@@ -90,12 +96,12 @@ extension EditedFile {
     }
 
     /// The type that all values of a column have, apart from null and missing ones. Nil if they differ or there are none.
-    /// - Parameter without: a row that does not count.
-    func commonType(ofColumn column: Int, table: Int, without: RowID? = nil) -> ValueType? {
+    /// - Parameter isLeftOut: tells which rows do not count.
+    func commonType(ofColumn column: Int, table: Int, without isLeftOut: (RowID) -> Bool = { _ in false }) -> ValueType? {
         var found: ValueType?
-        for row in rows(of: table) where row != without {
+        for row in rows(of: table) {
             let type = type(row, column: column)
-            if type == .null || type == .missing || type == found { continue }
+            if type == .null || type == .missing || type == found || isLeftOut(row) { continue }
             guard found == nil, type != .container else { return nil }
             found = type
         }

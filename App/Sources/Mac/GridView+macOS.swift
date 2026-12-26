@@ -24,14 +24,21 @@
         private static let numbers = NSUserInterfaceItemIdentifier("row numbers")
 
         let scrollView = NSScrollView()
-        let table = GridTable()
+        let table = CellTable()
         private(set) var typing: CellTyping?
-        private var editor: FileEditor?
+        private(set) var editor: FileEditor?
         private var theme: DSTheme?
         private var revision = 0
+        private var shownVersion = 0
         private var lastJumps: [GridJump] = []
         /// The column that Return edits: the one clicked or edited last.
-        private(set) var column = 0
+        var column = 0
+        /// The selected cells, or nil if whole rows are selected. Only `select` sets it to cells.
+        var cells: CellRange?
+        /// Whether the selected rows change because of the selected cells.
+        private var isKeepingCells = false
+        /// Tests use one of their own.
+        var pasteboard = NSPasteboard.general
         /// The columns as they are on screen, after the one with the row numbers.
         private var columns: [ColumnID] = []
         /// Where each of them is, by the name that `NSTableView` knows it by.
@@ -54,7 +61,8 @@
             table.action = #selector(clicked)
             table.doubleAction = #selector(doubleClicked)
             table.onReturn = { [weak self] in self?.editSelectedRow() }
-            table.onDelete = { [weak self] in self?.deleteSelectedRows() }
+            table.onDelete = { [weak self] in self?.deleteSelection() }
+            table.grid = self
             let menu = NSMenu()
             menu.delegate = self
             menu.autoenablesItems = false
@@ -67,14 +75,17 @@
         func show(_ editor: FileEditor, theme: DSTheme, jump: GridJump?) {
             let isNewFile = self.editor !== editor
             if isNewFile || self.theme != theme || revision != editor.revision {
+                let oldColumns = columns, oldCount = isNewFile ? 0 : table.numberOfRows, selected = table.selectedRowIndexes
                 if isNewFile {
                     typing?.close()
+                    cells = nil
                     showColumns(of: editor.session.current, isNewFile: true)
                     editor.finishTyping = { [weak self] in self?.typing?.finish() ?? true }
                     editor.selectedRows = { [weak self, weak editor] in
                         guard let self, let editor else { return [] }
                         return table.selectedRowIndexes.filter { $0 < editor.shownCount }.map(editor.row)
                     }
+                    editor.fillCells = { [weak self] in self?.fill(isDown: $0) ?? false }
                     editor.focusTable = { [weak self] in if let table = self?.table { table.window?.makeFirstResponder(table) } }
                     column = 0
                 } else { showColumns(of: editor.session.current, isNewFile: false) }
@@ -86,7 +97,14 @@
                 (table.headerView as? TableHeader)?.menuOfColumn = { [weak self] in self?.headerMenu(at: $0) }
                 table.gridColor = theme.platformColor("border")
                 table.rowHeight = GridMetrics.rowHeight(fontSize: theme.size("ui-size"))
-                table.reloadData()
+                let isSame = !isNewFile && columns == oldColumns && table.numberOfRows == oldCount && shownVersion == editor.shownVersion
+                shownVersion = editor.shownVersion
+                keepingCells {
+                    table.reloadData()
+                    if isSame { table.selectRowIndexes(selected, byExtendingSelection: false) }
+                }
+                // Other cells may be there now. Then only one stays selected, so that nobody changes cells without having seen them.
+                if !isSame, let cells { selectOneCell(inRow: cells.start.row) }
                 if isNewFile { table.deselectAll(nil); table.scrollToTop() }
             }
             // One comes from the toolbar and one from the last change.
@@ -95,10 +113,28 @@
             if isNewFile { lastJumps = jumps }
             for new in jumps where !lastJumps.contains(new) && new.row < table.numberOfRows {
                 table.scrollRowToVisible(new.row)
-                if new.selects { table.selectRowIndexes([new.row], byExtendingSelection: false) }
+                guard new.selects else { continue }
+                if let cells {
+                    if !cells.rows.contains(new.row) { selectOneCell(inRow: new.row) }
+                } else { table.selectRowIndexes([new.row], byExtendingSelection: false) }
             }
             lastJumps = jumps
         }
+
+        private func selectOneCell(inRow row: Int) {
+            guard table.numberOfRows > 0 else { cells = nil; return }
+            select(CellRange(row: max(0, min(row, table.numberOfRows - 1)), column: column), scrolls: false)
+        }
+
+        /// Runs something that changes the selected rows of the table while cells stay selected.
+        func keepingCells(_ body: () -> Void) {
+            isKeepingCells = true
+            body()
+            isKeepingCells = false
+        }
+
+        func tableViewSelectionDidChange(_: Notification) { if !isKeepingCells { selectWholeRows() } }
+        func tableViewColumnDidResize(_: Notification) { if cells != nil { drawSelection() } }
 
         /// Brings the columns up to date. Those that stay keep their width, and one that appears comes into view.
         private func showColumns(of file: EditedFile, isNewFile: Bool) {
@@ -162,6 +198,7 @@
         func tableView(_: NSTableView, rowViewForRow _: Int) -> NSTableRowView? {
             let view = GridRowView()
             view.color = theme?.platformColor("selection")
+            view.area = { [weak self] in self?.selectedArea }
             return view
         }
 
@@ -174,16 +211,13 @@
             edit(row: table.clickedRow, column: table.clickedColumn - 1)
         }
 
-        private func editSelectedRow() { if table.selectedRow >= 0 { edit(row: table.selectedRow, column: column) } }
-        private func deleteSelectedRows() { if !table.selectedRowIndexes.isEmpty { editor?.deleteRows(table.selectedRowIndexes) } }
+        private func editSelectedRow() { if table.selectedRow >= 0 { edit(row: cells?.start.row ?? table.selectedRow, column: column) } }
+        func deleteSelectedRows() { if !table.selectedRowIndexes.isEmpty { editor?.deleteRows(table.selectedRowIndexes) } }
 
         /// Opens a cell for typing, after the one that is open now.
         func edit(row: Int, column: Int) {
             guard typing?.finish() ?? true, let editor, let theme, editor.canEdit(row, column: column) else { return }
-            self.column = column
-            table.selectRowIndexes([row], byExtendingSelection: false)
-            table.scrollRowToVisible(row)
-            table.scrollColumnToVisible(column + 1)
+            select(CellRange(row: row, column: column))
             let id = editor.row(row)
             let text = editor.session.current.text(id, column: column) ?? ""
             typing = CellTyping(text, over: table.frameOfCell(atColumn: column + 1, row: row), in: table, theme: theme) { [weak editor] new in
@@ -207,10 +241,17 @@
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
             guard let editor, table.clickedRow >= 0 else { return }
-            if !table.selectedRowIndexes.contains(table.clickedRow) { table.selectRowIndexes([table.clickedRow], byExtendingSelection: false) }
+            let clicked = table.clickedColumn - 1, isInRows = table.selectedRowIndexes.contains(table.clickedRow)
+            if clicked < 0 {
+                if !isInRows { table.selectRowIndexes([table.clickedRow], byExtendingSelection: false) } else { selectWholeRows() }
+            } else if !isInRows || cells?.columns.contains(clicked) == false {
+                select(CellRange(row: table.clickedRow, column: clicked), scrolls: false)
+            }
             let count = table.selectedRowIndexes.count, canAddRows = editor.session.current.canAddRows && !editor.isSaving
             add("Edit Value", #selector(doubleClicked), isEnabled: table.clickedColumn > 0 && !editor.isSaving, to: menu)
             if clickedNode != nil { add("Show in Tree", #selector(showInTree), isEnabled: true, to: menu) }
+            menu.addItem(.separator())
+            addCellItems(to: menu)
             menu.addItem(.separator())
             add("Add Row Below", #selector(addRowBelow), isEnabled: canAddRows, to: menu)
             add(count == 1 ? "Delete Row" : "Delete \(count.formatted()) Rows", #selector(deleteFromMenu), isEnabled: !editor.isSaving, to: menu)
@@ -252,7 +293,7 @@
             Task { await editor.insertColumn(beside: id, isAfter: isAfter) }
         }
 
-        private func add(_ title: String, _ action: Selector, isEnabled: Bool, to menu: NSMenu) {
+        func add(_ title: String, _ action: Selector, isEnabled: Bool, to menu: NSMenu) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             item.isEnabled = isEnabled
@@ -277,7 +318,7 @@
     }
 
     /// A table that edits with Return and deletes with the delete key.
-    final class GridTable: NSTableView {
+    class GridTable: NSTableView {
         var onReturn: () -> Void = {}
         var onDelete: () -> Void = {}
         /// The left and right arrow keys, for the tree.
@@ -296,12 +337,16 @@
 
     final class GridRowView: NSTableRowView {
         var color: NSColor?
+        /// The part of the table that is selected, if it is not the whole row.
+        var area: () -> NSRect? = { nil }
         /// Keeps the text colours of the style readable on a selected row.
         override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 
         override func drawSelection(in _: NSRect) {
             (color ?? .selectedContentBackgroundColor).setFill()
-            bounds.fill()
+            guard let area = area() else { bounds.fill(); return }
+            let part = convert(area, from: superview)
+            NSRect(x: part.minX, y: bounds.minY, width: part.width, height: bounds.height).fill()
         }
     }
 

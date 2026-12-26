@@ -4,7 +4,7 @@
 
 A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and a companion to [DevDraw](https://github.com/jsglazer/dev-draw). Its first rule: a save changes only the values you edited, and every other byte of the file stays as it was.
 
-**Status:** in development. Version 1.0.13 has all six planned milestones. The Mac app does everything below; the iPhone and iPad app shows, filters and queries files and changes one value at a time.
+**Status:** in development. Version 1.0.14 has all six planned milestones. The Mac app does everything below; the iPhone and iPad app shows, filters and queries files and changes one value at a time.
 
 **Download:** the Mac app is on the [releases page](https://github.com/jsglazer/devdata/releases). The iPhone and iPad app has to be built from source, see [Build](#build).
 
@@ -17,7 +17,7 @@ A native table editor for CSV, JSON and JSONC files on Mac, iPhone and iPad, and
 On iPhone and iPad also:
 
 - **Table, Tree and SQL** are three pages of the open file. The tree shows every value of a JSON or JSONC file; tap an object or list to open and close it.
-- **Change one value**: tap it, type, and press Done. A value that does not fit, such as text in place of a number, is refused with the reason. Nothing typed is "corrected". Rows and columns cannot be added, deleted or moved, and there is no `UPDATE` or `DELETE` in the app.
+- **Change one value**: tap it, type, and press Done. A value that does not fit, such as text in place of a number, is refused with the reason. Nothing typed is "corrected". Rows and columns cannot be added, deleted or moved, several cells cannot be selected, and there is no `UPDATE` or `DELETE` in the app.
 - **Save, Undo, Review Changes, Restore Previous Version and Refresh** work as on the Mac. Unsaved changes are kept if the system ends the app, and the start screen offers them again.
 - **SQL**: `SELECT`, typed or saved. Saved queries are the same on all devices.
 - **Filter** with a regular expression, in all columns or one.
@@ -28,8 +28,11 @@ On the Mac also:
 
 - **Open from the Finder** or another app, with Open With or `open -a DevData file.csv`. Each file opens in a new tab, and a file that is open already comes to the front. **File > Open Recent** lists the last 20 files, also after a restart. Command-W closes the current tab.
 - **Refresh** (Command-R) reads the file again if another program changed it. The filter and the SQL pane stay. If you have unsaved changes, nothing is replaced.
-- **Edit a value**: double-click it, or press Return on a selected row. Return and Tab accept, Option-Return makes a line break, Escape cancels. Nothing typed is "corrected". In JSON a number stays a number and text stays text. A `null` or missing value gets the type of the other values in its column.
-- **Delete rows** with the context menu or the Delete key. A deleted JSON row takes along the comments on its line and directly above it. **Add rows** with Option-Command-N. A new JSON row has the names of the row it is added below, each `null` until you fill it in.
+- **Edit a value**: double-click it, or press Return on a selected cell or row. Return and Tab accept, Option-Return makes a line break, Escape cancels. Nothing typed is "corrected". In JSON a number stays a number and text stays text. A `null` or missing value gets the type of the other values in its column.
+- **Select cells**: click one, then drag, Shift-click or press Shift with the arrow keys to select more beside and below it. With the Command key the arrow keys go to the edge of the table. A click on a row number selects the whole row.
+- **Cut, copy, paste and clear cells** with the usual keys, the Edit menu or the context menu. The Delete key empties selected cells. One copied value, or a block that fits evenly, fills all selected cells. Cells go to and from spreadsheets as tab-separated text. If one cell cannot take its value, or there is not enough room, nothing is changed and DevData says why.
+- **Fill Down** (Command-D) copies the first selected row of cells into those below it, and **Fill Right** (Option-Command-R) the first column into those to its right. A single cell gets the value above it or to its left.
+- **Delete rows**: click their row numbers and press Delete, or use the context menu. A deleted JSON row takes along the comments on its line and directly above it. **Add rows** with Option-Command-N. A new JSON row has the names of the row it is added below, each `null` until you fill it in.
 - **Insert, delete and move columns** of a CSV file: right-click a column's name or any of its cells. A new column gets the name you type and empty cells.
 - **JSON tree** (Option-Command-J, or Table/Tree beside the filter): shows and edits every value, however deep it is. The arrow keys open and close, Return edits. A JSON file without a list of objects, such as a settings file, opens as a tree.
 - **SQL** (Option-Command-S): `SELECT` shows its rows below the statement. `UPDATE` and `DELETE` first list every change, and **Apply** makes exactly those changes as one undo step. Nothing is written until you save. The statements that were carried out are listed at the bottom of the window until you close it.
@@ -78,6 +81,8 @@ On the Mac also:
 - A `.json` file with comments or trailing commas is refused; rename it to `.jsonc`.
 - JSON is shown as a table only if it is a list of objects, or has one directly inside its outer object. The table shows the first such list, and rows can be added only there.
 - Columns can be inserted, deleted and moved only in CSV files, and the name of a column cannot be changed afterwards.
+- Selected cells always form one block. A paste never adds rows or columns. With a filter, copying, pasting and filling work on the rows that are shown.
+- In JSON a cleared value becomes `null`, or goes away if the row did not have its name before. Objects and lists cannot be cleared, filled or pasted over.
 - In JSON, names cannot be changed, added or removed, and objects and lists cannot be typed in. Comments are kept but not shown.
 - Previous versions are kept on the device that saved the file.
 - Files are linked to a drawing in DevDraw, not here.

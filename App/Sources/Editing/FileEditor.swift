@@ -15,7 +15,9 @@ final class FileEditor: DocumentEditor<EditSession>, OpenDocument {
     private(set) var filterProblem: String?
     private(set) var isFiltering = false
     /// The rows that match the filter and where they are in the table, or nil without a filter.
-    private(set) var shown: JSONTree.Shown?
+    private(set) var shown: JSONTree.Shown? { didSet { shownVersion += 1 } }
+    /// Goes up whenever other rows may be on screen because of the filter.
+    @ObservationIgnored private(set) var shownVersion = 0
 
     /// Whether the tree is on screen instead of the table.
     private(set) var showsTree: Bool
@@ -29,6 +31,8 @@ final class FileEditor: DocumentEditor<EditSession>, OpenDocument {
     @ObservationIgnored var focusTable: () -> Void = {}
     /// The selected rows of the table, or those around the selected values of the tree.
     @ObservationIgnored var selectedRows: () -> [RowID] = { [] }
+    /// Fills the selected cells of the table down or to the right. Returns false if there is nothing to do.
+    @ObservationIgnored var fillCells: (_ isDown: Bool) -> Bool = { _ in false }
     /// Called with each SQL statement that was carried out, and what came of it.
     @ObservationIgnored var recordSQL: (_ statement: String, _ outcome: String) -> Void = { _, _ in }
     @ObservationIgnored private var filtering: Task<Void, Never>?

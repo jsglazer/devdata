@@ -94,7 +94,7 @@ public struct EditSession: Sendable {
         return true
     }
 
-    private mutating func perform(_ changes: [EditedFile.Change]) {
+    mutating func perform(_ changes: [EditedFile.Change]) {
         for change in changes { current.apply(change) }
         lastState += 1
         undoSteps.append(Step(state: lastState, changes: changes))

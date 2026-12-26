@@ -340,6 +340,10 @@
     private struct TableItems: View {
         var body: some View {
             Divider()
+            ShortcutItem("Fill Down") { $0.editor?.fillCells(true) == true }.keyboardShortcut("d")
+            // Command-R is Refresh.
+            ShortcutItem("Fill Right") { $0.editor?.fillCells(false) == true }.keyboardShortcut("r", modifiers: [.command, .option])
+            Divider()
             ShortcutItem("Add Row") { model in
                 guard let editor = model.editor, editor.session.current.canAddRows else { return false }
                 let row = editor.selectedRows().last
